@@ -56,6 +56,11 @@ WARNING: Do NOT turn on travel mode! It will disable headset rotation that is ne
 
 ![Quest Tracking Lost](screenshots/quest-tracking-lost.jpg)
 
+**IMPORTANT (recent Horizon OS updates):** A new popup "Disable room movement" now appears when
+the headset detects airplane/vehicle motion. This is different from the old Tracking Lost screen.
+After clicking "Disable", the controller pointer/ray-cast may stop working. See QUEST.md for the
+current investigation and workarounds.
+
 ## Flight Setup
 
 WARNING: The Quest does NOT know which way is north in relation to the direction you are looking.
