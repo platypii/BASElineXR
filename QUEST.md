@@ -88,91 +88,91 @@ adb shell pm disable-user --user 0 com.oculus.socialplatform
 If you remove permission `oculus.software.handtracking` you will get a "Switch to Controllers" popup.
 Ignore the deprecation warning in logcat `HANDTRACKING: Deprecated Manifest Permission request for com.platypii.baselinexr please update to 'horizonos.permission.HAND_TRACKING'`.
 
-## "Disable room movement" popup (new behavior in recent Horizon OS)
+## "Finding position in room" popup (TravelPathway dialog)
 
 ### What it is
 
-After a Horizon OS update (approximately v65+), a new popup appears when the headset detects
-vehicle/airplane motion via the IMU. It says something like **"Disable room movement"** and the
-passthrough feed becomes unstable/warped while it is on screen.
+The popup titled **"Finding position in room"** with buttons **"Continue without tracking"** and
+**"Turn on travel mode"** is the `TravelModeRecommendationDialogActivity` from `com.oculus.vrshell`.
+It is triggered when the headset loses 6DOF positional tracking while in a moving vehicle.
 
-This is separate from the old **"Tracking Lost"** dialog. The old dialog only appeared when 6DOF
-tracking was fully lost. The new popup is a **proactive vehicle-motion detection** system that
-triggers from accelerometer data, and it can appear even when Headset Tracking is already disabled
-in settings.
+**Screenshot**: See `screenshots/quest-tracking-lost.jpg` (same popup, confirmed 2026-07-03).
 
-**Two known problems with this popup:**
-1. It is hard/impossible to click while in motion (airplane banking, freefall)
-2. After clicking "Disable", the controller pointer/ray-cast breaks and the in-app orientation menu
-   is unreachable
+**It re-appears every time** the headset is put back on because the tracking service restarts on
+each proximity-sensor wear event and immediately fails 6DOF initialization in the airplane.
 
-### Immediate diagnosis steps
+### Why you cannot auto-dismiss it from the app (ADB-confirmed)
 
-**1. Check if the OS update re-enabled Headset Tracking**
+Investigated 2026-07-03. The dismiss mechanism is:
+- `com.oculus.vrshell.intent.action.SHOW_TRAVEL_PATHWAY` → shows the dialog
+- `com.oculus.vrshell.intent.action.DISMISS_TRAVEL_PATHWAY` → dismisses it
+- Both handled by `com.oculus.vrshell/.TravelPathwayBroadcastReceiver`
 
-OS updates sometimes silently reset the Movement Tracking setting back to ON.
-Check: Settings → Movement Tracking → Headset Tracking → must be **OFF**
-
-Via ADB:
+**These broadcasts require `com.oculus.vrshell.permission.TRAVEL_PATHWAY_REQUESTS`**
+which is `prot=signature|preinstalled|knownSigner` — only Meta-signed system apps can hold it.
+BASElineXR cannot get this permission; attempts are rejected with:
 ```
-# Check current state
-adb shell settings get global headset_tracking_enabled
-
-# Force disable if it was reset to 1
-adb shell settings put global headset_tracking_enabled 0
+Permission Denial: broadcasting ... to .TravelPathwayBroadcastReceiver
+requires com.oculus.vrshell.permission.TRAVEL_PATHWAY_REQUESTS
 ```
 
-**2. Check current Horizon OS version**
+No other mechanism (activity launch, content provider, settings key) was found to suppress it.
+
+### Root cause: headset tracking setting is not persisted across wear sessions
+
+**The "Headset Tracking" toggle was REMOVED from the Quest settings UI** in a recent Horizon OS
+update (confirmed 2026-07-03 — it does not appear anywhere in the settings menu).
+There is no longer a UI way to force 3DOF mode.
+
+### ADB fix: raise the travel mode detection threshold
+
+The popup is triggered by an internal **travel mode aggregator** that uses IMU/camera data to
+estimate the probability that the device is in a moving vehicle. When that probability exceeds the
+threshold, the popup appears.
+
+Current default: `oculus_travel_mode_aggregator_threshold = 0.99999` (99.999% confidence)
+
+**Setting the threshold to >1.0 makes it impossible for the aggregator to trigger:**
 ```
-adb shell getprop ro.build.version.release
-adb shell getprop ro.build.description
+adb shell device_config put oculus_shared_vision oculus_travel_mode_aggregator_threshold 1.01
 ```
 
-**3. Capture logcat to identify what triggers the popup**
+Verify:
+```
+adb shell device_config get oculus_shared_vision oculus_travel_mode_aggregator_threshold
+```
 
-Connect via WiFi ADB, then put the headset on the plane before the jump:
+Revert if needed:
+```
+adb shell device_config put oculus_shared_vision oculus_travel_mode_aggregator_threshold 0.99999
+```
+
+**Testing required**: go in a moving vehicle or shake the headset aggressively. If the
+"Finding position in room" popup no longer appears, this is the fix.
+
+**Persistence**: `device_config` flags survive reboots but may be reset by OS updates.
+Re-apply after any Horizon OS update. Consider adding to a setup script (see scripts/).
+
+**Caveat**: this is an internal flag, not a supported API. It could change or stop working
+in future OS versions.
+
+### ADB one-shot dismiss (requires device connection)
+
+If connected via USB/WiFi ADB and the dialog is showing:
+```
+# Won't work from ADB shell (no permission), but included for documentation
+adb shell am broadcast -a com.oculus.vrshell.intent.action.DISMISS_TRAVEL_PATHWAY \
+    -p com.oculus.vrshell
+# → Permission Denial (expected failure)
+```
+
+There is no ADB workaround available.
+
+### Logcat to capture when the popup triggers
+
 ```
 adb shell "nohup logcat -v time -f /sdcard/popup_debug.log &"
-# ...reproduce popup...
-adb logcat -d | grep -i "tracking\|movement\|stationary\|boundary\|boundaryless"
+# wear headset in moving environment, observe popup
+adb shell logcat -d | grep -i "TRAVEL_PATHWAY\|SHOW_TRAVEL\|TravelMode\|trackingservice"
+adb pull /sdcard/popup_debug.log
 ```
-
-The log tag will identify whether this is the BOUNDARYLESS_APP confirmation dialog
-(which used to only show once) or a new vehicle-detection subsystem.
-
-### Possible root causes
-
-1. **BOUNDARYLESS_APP confirmation dialog changed**: The manifest already has
-   `com.oculus.feature.BOUNDARYLESS_APP` set to `required=true`. In older Horizon OS this
-   confirmation was shown once and remembered. A newer OS version may have changed it to
-   re-appear after each reboot/update or more frequently.
-
-2. **New vehicle-detection subsystem**: Horizon OS may have added a dedicated IMU-based
-   vehicle detection feature that shows this popup regardless of headset tracking settings.
-
-3. **Headset tracking re-enabled by OS update**: The simplest explanation — the OS update
-   reset the Headset Tracking setting to ON, causing the old-style tracking loss to now trigger,
-   but with new popup wording.
-
-### Why the pointer breaks after clicking "Disable"
-
-When the OS switches the tracking mode mid-session (6DOF → stationary/3DOF), the Spatial SDK's
-controller input system can enter a bad state. The controller pose may be invalid until the
-controllers are moved, or the system may switch the input mode in a way that disables ray-casting.
-
-Currently BASElineXR has no code to handle mid-session tracking mode transitions. If this is
-the root cause, we need to add handling for `XrSessionState` changes or focus-change callbacks
-to re-initialize the input system.
-
-### Workaround (once root cause is confirmed)
-
-If the popup is the BOUNDARYLESS_APP confirmation re-triggering, there may be a new manifest
-flag or developer setting to suppress it. Candidates to test once root cause is confirmed:
-- A new `<meta-data android:name="com.oculus.feature.BOUNDARYLESS_APP_PERSIST" .../>` tag
-- `adb shell settings put secure boundaryless_confirmed 1` or similar
-- Disabling the `com.oculus.guardian` package via ADB (risky — may break other things)
-
-### See also
-
-- README.md Ground Setup section for the correct pre-flight configuration
-- The old "Tracking Lost" screen is documented at screenshots/quest-tracking-lost.jpg

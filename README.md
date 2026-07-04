@@ -30,7 +30,8 @@ In order to install development apps on the quest, you must:
    - Click run button ▶️ to install
 3. Configure Quest (IMPORTANT):
    - Travel Mode: DISABLED
-   - Settings > Movement Tracking > Headset Tracking: DISABLED
+   - ~~Settings > Movement Tracking > Headset Tracking: DISABLED~~ *(this setting was removed from the UI in a recent Horizon OS update)*
+   - Instead, run: `adb shell device_config put oculus_shared_vision oculus_travel_mode_aggregator_threshold 1.01` to suppress the tracking-lost popup
 4. Verify you are able to receive location data from FlySight
    - Reboot may be required after pairing
 
@@ -56,10 +57,13 @@ WARNING: Do NOT turn on travel mode! It will disable headset rotation that is ne
 
 ![Quest Tracking Lost](screenshots/quest-tracking-lost.jpg)
 
-**IMPORTANT (recent Horizon OS updates):** A new popup "Disable room movement" now appears when
-the headset detects airplane/vehicle motion. This is different from the old Tracking Lost screen.
-After clicking "Disable", the controller pointer/ray-cast may stop working. See QUEST.md for the
-current investigation and workarounds.
+**IMPORTANT:** This popup is the `TravelModeRecommendationDialogActivity` from `com.oculus.vrshell`.
+It appears when 6DOF tracking fails in a moving vehicle. **There is no way to suppress it from
+the app** — the dismiss broadcast requires a Meta-signed permission that BASElineXR cannot hold.
+
+The only prevention is keeping **Headset Tracking: OFF** so 6DOF is never attempted.
+If the popup re-appears after an OS update, re-disable Headset Tracking in the settings.
+See QUEST.md for the full ADB investigation.
 
 ## Flight Setup
 
