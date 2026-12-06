@@ -284,7 +284,6 @@ class BaselineActivity : AppSystemActivity() {
                     val baroRateView = rootView?.findViewById<TextView>(R.id.baro_rate)
                     val humRateView = rootView?.findViewById<TextView>(R.id.hum_rate)
                     val sampleCountView = rootView?.findViewById<TextView>(R.id.sample_count)
-                    val magCalView = rootView?.findViewById<TextView>(R.id.mag_cal_status)
                     sensorDataSystem?.setViews(
                         gyroX, gyroY, gyroZ,
                         accelX, accelY, accelZ,
@@ -293,8 +292,7 @@ class BaselineActivity : AppSystemActivity() {
                         humHumidity, humTemp,
                         eulerRoll, eulerPitch, eulerYaw,
                         imuRateView, magRateView, baroRateView, humRateView,
-                        sampleCountView,
-                        magCalView
+                        sampleCountView
                     )
                 }
             },
@@ -326,8 +324,6 @@ class BaselineActivity : AppSystemActivity() {
                     val getSensorOdrsButton = rootView?.findViewById<android.widget.Button>(R.id.get_sensor_odrs_button)
                     val getRatesButton = rootView?.findViewById<android.widget.Button>(R.id.get_rates_button)
                     val getBleBudgetButton = rootView?.findViewById<android.widget.Button>(R.id.get_ble_budget_button)
-                    val getMagCalButton = rootView?.findViewById<android.widget.Button>(R.id.get_mag_cal_button)
-                    val resetMagCalButton = rootView?.findViewById<android.widget.Button>(R.id.reset_mag_cal_button)
                     val extSyncValueInput = rootView?.findViewById<android.widget.EditText>(R.id.ext_sync_value)
                     val setExtSyncButton = rootView?.findViewById<android.widget.Button>(R.id.set_ext_sync_button)
                     val gnssModelLabel = rootView?.findViewById<TextView>(R.id.gnss_model_label)
@@ -374,6 +370,13 @@ class BaselineActivity : AppSystemActivity() {
                     val magDivInc = rootView?.findViewById<android.widget.Button>(R.id.sensor_mag_div_inc)
                     val magRate = rootView?.findViewById<TextView>(R.id.sensor_mag_rate)
                     val magSet = rootView?.findViewById<android.widget.Button>(R.id.sensor_mag_set)
+
+                    val attOdr = rootView?.findViewById<TextView>(R.id.sensor_att_odr)
+                    val attDivider = rootView?.findViewById<TextView>(R.id.sensor_att_divider)
+                    val attDivDec = rootView?.findViewById<android.widget.Button>(R.id.sensor_att_div_dec)
+                    val attDivInc = rootView?.findViewById<android.widget.Button>(R.id.sensor_att_div_inc)
+                    val attRate = rootView?.findViewById<TextView>(R.id.sensor_att_rate)
+                    val attSet = rootView?.findViewById<android.widget.Button>(R.id.sensor_att_set)
                     
                     controlPointSystem?.setViews(
                         connectionStatus,
@@ -394,8 +397,6 @@ class BaselineActivity : AppSystemActivity() {
                         getSensorOdrsButton,
                         getRatesButton,
                         getBleBudgetButton,
-                        getMagCalButton,
-                        resetMagCalButton,
                         extSyncValueInput,
                         setExtSyncButton,
                         gnssModelLabel,
@@ -411,7 +412,8 @@ class BaselineActivity : AppSystemActivity() {
                         humOdr, humDivider, humDivDec, humDivInc, humRate, humSet,
                         accelOdr, accelDivider, accelDivDec, accelDivInc, accelRate, accelSet,
                         gyroOdr, gyroDivider, gyroDivDec, gyroDivInc, gyroRate, gyroSet,
-                        magOdr, magDivider, magDivDec, magDivInc, magRate, magSet
+                        magOdr, magDivider, magDivDec, magDivInc, magRate, magSet,
+                        attOdr, attDivider, attDivDec, attDivInc, attRate, attSet
                     )
                 }
             },

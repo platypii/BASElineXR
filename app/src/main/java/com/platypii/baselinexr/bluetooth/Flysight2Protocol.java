@@ -79,6 +79,7 @@ public class Flysight2Protocol extends BleProtocol {
     private static final UUID flysightCharacteristicGyro = UUID.fromString("0000000A-8e22-4541-9d4c-21edae82ed19");
     private static final UUID flysightCharacteristicMag = UUID.fromString("0000000B-8e22-4541-9d4c-21edae82ed19");
     private static final UUID flysightCharacteristicHum = UUID.fromString("0000000C-8e22-4541-9d4c-21edae82ed19");
+    private static final UUID flysightCharacteristicAtt = UUID.fromString("0000000D-8e22-4541-9d4c-21edae82ed19");
 
     // Flysight characteristics - Device State
     private static final UUID flysightCharacteristicMode = UUID.fromString("00000005-8e22-4541-9d4c-21edae82ed19");
@@ -268,7 +269,9 @@ public class Flysight2Protocol extends BleProtocol {
         boolean magOk = peripheral.setNotify(flysightService1, flysightCharacteristicMag, true);
         boolean baroOk = peripheral.setNotify(flysightService1, flysightCharacteristicBaro, true);
         boolean humOk = peripheral.setNotify(flysightService1, flysightCharacteristicHum, true);
-        Log.i(TAG, "setNotify results: gnss=" + gnssOk + " accel=" + accelOk + " gyro=" + gyroOk + " mag=" + magOk + " baro=" + baroOk + " hum=" + humOk);
+        // Attitude only streams with Enable_Fusion=1; missing on older firmware
+        boolean attOk = peripheral.setNotify(flysightService1, flysightCharacteristicAtt, true);
+        Log.i(TAG, "setNotify results: gnss=" + gnssOk + " accel=" + accelOk + " gyro=" + gyroOk + " mag=" + magOk + " baro=" + baroOk + " hum=" + humOk + " att=" + attOk);
     }
 
     @Override
@@ -322,6 +325,8 @@ public class Flysight2Protocol extends BleProtocol {
                 processBaro(value);
             } else if (uuid.equals(flysightCharacteristicHum)) {
                 processHum(value);
+            } else if (uuid.equals(flysightCharacteristicAtt)) {
+                imuCorrelator.onAttitudeReceived(value);
             } else if (uuid.equals(flysightCharacteristicControlPoint)) {
                 controlPoint.processResponse(value);
             } else if (uuid.equals(flysightCharacteristicDeviceControlPoint)) {

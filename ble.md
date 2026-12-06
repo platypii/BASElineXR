@@ -256,7 +256,7 @@ Timestamp semantics:
                     *   Payload: (None). (Total length: 1 byte)
                 *   `0x10` (`SD_CMD_SET_BLE_DIVIDER`): Set BLE transmission divider for a sensor (runtime override).
                     *   Payload: `[sensor_id (uint8)] [divider_low (uint8)] [divider_high (uint8)]`. (Total length: 4 bytes)
-                    *   `sensor_id`: 0=Baro, 1=Humidity, 2=Accel, 3=Gyro, 4=Mag
+                    *   `sensor_id`: 0=Baro, 1=Humidity, 2=Accel, 3=Gyro, 4=Mag, 5=Attitude
                     *   `divider`: 1-65535 (little-endian uint16_t). Decimation factor: 1=every sample, 2=every 2nd sample, etc.
                     *   Note: Value 0 triggers auto-calculation using current sensor ODR and BLE budget limits. GPS divider is not configurable (use GNSS rate setting instead).
                     *   Changes are temporary until reboot. Use config.txt for persistent settings.
@@ -270,22 +270,7 @@ Timestamp semantics:
                     *   Payload: `[rate_low (uint8)] [rate_high (uint8)]`. (Total length: 3 bytes)
                     *   `rate_ms`: 40-1000 ms (little-endian uint16_t).
                     *   Applied immediately via UBX-CFG-RATE. Not persisted to `config.txt`.
-                *   `0x20` (`SD_CMD_SET_FUSION_MAG_HARD`): Set magnetometer hard-iron calibration (for sensor fusion).
-                    *   Payload: `[x_offset (int16_t)] [y_offset (int16_t)] [z_offset (int16_t)]`. (Total length: 7 bytes)
-                    *   Offsets in milligauss. Compensates for constant magnetic field offsets.
-                    *   Changes take effect immediately and persist until power cycle (not saved to config.txt).
-                *   `0x21` (`SD_CMD_SET_FUSION_MAG_SOFT`): Set magnetometer soft-iron calibration matrix (for sensor fusion).
-                    *   Payload: `[xx (int32_t)] [xy (int32_t)] [xz (int32_t)] [yx (int32_t)] [yy (int32_t)] [yz (int32_t)] [zx (int32_t)] [zy (int32_t)] [zz (int32_t)]`. (Total length: 37 bytes)
-                    *   Matrix elements scaled by 1,000,000 (e.g., 1.05 → 1050000). Little-endian int32_t.
-                    *   Compensates for magnetic field distortion. Requires advanced calibration procedure.
-                    *   Current limitation: `SD_Control_Point` maximum length is 20 bytes, so this command cannot be sent as documented until characteristic length/protocol framing is extended.
-                    *   Changes take effect immediately and persist until power cycle (not saved to config.txt).
-                *   `0x22` (`SD_CMD_RESET_MAG_CAL`): Reset magnetometer hard-iron calibration and restart collection from scratch.
-                    *   Payload: (none). (Total length: 1 byte)
-                    *   Clears the in-RAM hard iron estimate and quality level, deletes `MAGCAL.BIN` from the SD card, zeroes the fusion hard iron correction immediately, and restarts the MotionFX MagCal algorithm.
-                    *   Use this when the device has moved to a new magnetic environment (e.g., different country, near new interference sources) and the stored calibration is no longer valid.
-                    *   After sending this command, tumble the device through as many orientations as possible to allow the sphere fitter to converge. Quality progresses UNKNOWN → POOR → OK → GOOD; the best calibration is automatically saved to `MAGCAL.BIN` when GOOD is reached.
-                    *   **Only valid in Active Mode** (SD card must be mounted). Returns `CP_STATUS_SUCCESS` immediately; calibration runs in the background.
+                *   `0x20`, `0x21`, `0x22`, `0x34`: **Retired** (MotionFX magnetometer calibration was removed). These opcodes return `CP_STATUS_CMD_NOT_SUPPORTED` and must not be reused.
                 *   `0x31` (`SD_CMD_GET_SENSOR_ODRS`): Query the effective ODR index and configuration source for all five sensors (baro, humidity, accel, gyro, mag).
                     *   Payload: (none). (Total length: 1 byte)
                     *   Works in **any connected mode** (Idle, Active, or Start).
@@ -296,10 +281,6 @@ Timestamp semantics:
                     *   Payload: (none). (Total length: 1 byte)
                     *   Works in **any connected mode**. Useful for verifying that the current ODR/divider/rate combination fits within the safe 1500 B/s BLE limit.
                     *   See [CURRENT_CONFIG_QUICK_REFERENCE.md](CURRENT_CONFIG_QUICK_REFERENCE.md) for full response layouts, ODR index tables, source values, warning flag definitions, and Python decode snippets.
-                *   `0x34` (`SD_CMD_GET_MAG_CAL`): Query the current magnetometer hard-iron calibration and quality level.
-                    *   Payload: (none). (Total length: 1 byte)
-                    *   Works in **any connected mode**.
-                    *   Intended use: headset fetches once at connect time, then re-fetches periodically (~5 s) to pick up quality improvements. Apply as `calibrated_enu = raw_mag - hard_iron`, then rotate by the device quaternion for global-frame mag.
         *   **Indication Responses (FlySight to Central, if indications enabled):**
             *   Format: `[0xF0 (CP_RESPONSE_ID)] [Request Opcode] [Status] [Optional Data]`
             *   For `SD_CMD_SET_GNSS_BLE_MASK (0x01)`:
@@ -322,15 +303,6 @@ Timestamp semantics:
                 *   Success: `[0xF0] [0x13] [0x01 (CP_STATUS_SUCCESS)]`
                 *   Invalid Param: `[0xF0] [0x13] [0x03 (CP_STATUS_INVALID_PARAMETER)]` (rate outside 40-1000 ms)
                 *   Operation Failed: `[0xF0] [0x13] [0x04 (CP_STATUS_OPERATION_FAILED)]` (GNSS command did not ACK)
-            *   For `SD_CMD_SET_FUSION_MAG_HARD (0x20)`:
-                *   Success: `[0xF0] [0x20] [0x01 (CP_STATUS_SUCCESS)]`
-                *   Invalid Param: `[0xF0] [0x20] [0x03 (CP_STATUS_INVALID_PARAMETER)]` (incorrect payload length)
-            *   For `SD_CMD_SET_FUSION_MAG_SOFT (0x21)`:
-                *   Success: `[0xF0] [0x21] [0x01 (CP_STATUS_SUCCESS)]`
-                *   Invalid Param: `[0xF0] [0x21] [0x03 (CP_STATUS_INVALID_PARAMETER)]` (incorrect payload length)
-            *   For `SD_CMD_RESET_MAG_CAL (0x22)`:
-                *   Success: `[0xF0] [0x22] [0x01 (CP_STATUS_SUCCESS)]`
-                *   Invalid Param: `[0xF0] [0x22] [0x03 (CP_STATUS_INVALID_PARAMETER)]` (non-empty payload)
             *   For `SD_CMD_GET_SENSOR_ODRS (0x31)`:
                 *   Success: `[0xF0] [0x31] [0x01] [baro_idx] [baro_src] [hum_idx] [hum_src] [accel_idx] [accel_src] [gyro_idx] [gyro_src] [mag_idx] [mag_src]` (13 bytes total)
                 *   Invalid Param: `[0xF0] [0x31] [0x03]` (non-empty payload)
@@ -341,11 +313,6 @@ Timestamp semantics:
                 *   Success: `[0xF0] [0x33] [0x01] [est_bps (u32 LE)] [sensor_bps (u32 LE)] [al_bps (u32 LE)] [budget_ok] [warning_flags (u32 LE)]` (20 bytes total)
                 *   Invalid Param: `[0xF0] [0x33] [0x03]` (non-empty payload)
                 *   See [CURRENT_CONFIG_QUICK_REFERENCE.md](CURRENT_CONFIG_QUICK_REFERENCE.md) for ODR index tables, source value meanings, warning flag bitmask, and Python decode examples.
-            *   For `SD_CMD_GET_MAG_CAL (0x34)`:
-                *   Success: `[0xF0] [0x34] [0x01] [hx (i16 LE)] [hy (i16 LE)] [hz (i16 LE)] [quality]` (10 bytes total)
-                *   Hard iron in milligauss, ENU body frame. Quality: `0`=UNKNOWN, `1`=POOR, `2`=OK, `3`=GOOD.
-                *   Hard iron values are zero when quality is UNKNOWN (no calibration yet).
-                *   Invalid Param: `[0xF0] [0x34] [0x03]` (non-empty payload)
             *   For unknown command:
                 *   `[0xF0] [Received Opcode] [0x02 (CP_STATUS_CMD_NOT_SUPPORTED)]`
 
@@ -405,14 +372,14 @@ Timestamp semantics:
         *   UUID: `0000000A-8e22-4541-9d4c-21edae82ed19`
         *   Properties: **Read, Notify**
         *   Permissions: Encrypted Read/Write required.
-        *   Usage: Streams gyroscope data from IMU. Updates only when FlySight is in Active Mode. Central must enable notifications. Includes orientation quaternion from sensor fusion if enabled. **Note:** Both accelerometer and gyroscope are read from the same IMU chip simultaneously, but transmitted as separate BLE characteristics with independent dividers.
-        *   Max Length: 28 bytes (`GYRO_BLE_MAX_LEN`). Variable length.
+        *   Usage: Streams gyroscope data from IMU. Updates only when FlySight is in Active Mode. Central must enable notifications. Attitude is streamed separately (see the attitude characteristic). **Note:** Both accelerometer and gyroscope are read from the same IMU chip simultaneously, but transmitted as separate BLE characteristics with independent dividers.
+        *   Max Length: 20 bytes (`GYRO_BLE_MAX_LEN`). Variable length.
         *   **Data Format (Little Endian):**
             *   Byte 0: `mask` (uint8). Bitmask indicating which fields are present.
                 *   `0x80` (`GYRO_BLE_BIT_TIME`): Timestamp included.
                 *   `0x40` (`GYRO_BLE_BIT_GYRO`): Gyroscope data included.
                 *   `0x20` (`GYRO_BLE_BIT_TEMPERATURE`): Temperature included.
-                *   `0x10` (`GYRO_BLE_BIT_QUATERNION`): Orientation quaternion included (from sensor fusion).
+                *   `0x10`: Reserved (was the quaternion; never set).
             *   If `GYRO_BLE_BIT_TIME` set: `time` (uint32_t). Timestamp in ms. (4 bytes)
             *   If `GYRO_BLE_BIT_GYRO` set:
                 *   `wx` (int32_t). X-axis angular rate in deg/s × 1000 (millidegrees/sec). (4 bytes)
@@ -420,13 +387,7 @@ Timestamp semantics:
                 *   `wz` (int32_t). Z-axis angular rate in deg/s × 1000 (millidegrees/sec). (4 bytes)
                 *   **Note:** To convert to deg/s: `gyro_dps = wx / 1000.0`. To convert to rad/s: `gyro_rads = (wx / 1000.0) * (π / 180.0)`.
             *   If `GYRO_BLE_BIT_TEMPERATURE` set: `temperature` (int16_t). Temperature in 0.01°C. (2 bytes)
-            *   If `GYRO_BLE_BIT_QUATERNION` set:
-                *   `q_w` (int16_t). Quaternion W component × 10000. (2 bytes)
-                *   `q_x` (int16_t). Quaternion X component × 10000. (2 bytes)
-                *   `q_y` (int16_t). Quaternion Y component × 10000. (2 bytes)
-                *   `q_z` (int16_t). Quaternion Z component × 10000. (2 bytes)
-                *   **Note:** Quaternion uses North-West-Up (NWU) coordinate frame. When sensor fusion is disabled (`Enable_Fusion=0` in config), identity quaternion is sent (10000,0,0,0). Magnitude should equal 10000 (normalized). To reconstruct float values: `q_w_float = q_w / 10000.0`. To convert to Euler angles or rotation matrices, use standard quaternion math libraries.
-        *   Default Mask: `0xF0` (all fields enabled including quaternion).
+        *   Default Mask: `0xE0` (all fields enabled).
         *   **Transmission Order:** When IMU data is available, accelerometer packets are transmitted **first**, followed by gyroscope packets.
 
     *   **`SD_MAG_Measurement` (Magnetometer)**
@@ -447,6 +408,37 @@ Timestamp semantics:
                 *   `mz` (int16_t). Z-axis magnetic field in mGauss. (2 bytes)
             *   If `MAG_BLE_BIT_TEMPERATURE` set: `temperature` (int16_t). Temperature in 0.1°C. (2 bytes)
         *   Default Mask: `0xE0` (all fields enabled).
+
+    *   **`SD_ATT_Measurement` (Attitude)**
+        *   UUID: `0000000D-8e22-4541-9d4c-21edae82ed19`
+        *   Properties: **Read, Notify**
+        *   Permissions: Encrypted Read/Write required.
+        *   Usage: Streams the on-device ESKF attitude (the same outputs as the `$ATT` records in SENSOR.CSV, at `Att_Rate` Hz divided by `BLE_Att_Divider`). Updates only in Active Mode with `Enable_Fusion: 1` and `Enable_IMU: 1`. With fusion off, no attitude packets are sent (unlike the old gyro-packet quaternion, which sent identity). A read returns the latest output.
+        *   Max Length: 13 bytes (`SizeSd_Att_Measurement`). Variable length.
+        *   **Data Format (Little Endian):**
+            *   Byte 0: `mask` (uint8). Bitmask indicating which fields are present.
+                *   `0x80` (`ATT_BLE_BIT_TIME`): Timestamp included.
+                *   `0x40` (`ATT_BLE_BIT_QUATERNION`): Quaternion included.
+            *   If `ATT_BLE_BIT_TIME` set: `time` (uint32_t). Sensor time in ms of the IMU sample the attitude belongs to: the same time base as the `time` field of the accel/gyro packets, so attitude can be matched to IMU samples. (4 bytes)
+            *   If `ATT_BLE_BIT_QUATERNION` set: `q_w`, `q_x`, `q_y`, `q_z` (int16_t each). Quaternion component × 10000, rounded (`$ATT` keeps × 100000). Divide by 10000 and renormalize; `q` and `-q` are the same attitude. (8 bytes)
+        *   **Frame:** `q` rotates body-frame vectors into the navigation frame: `v_nav = q ⊗ v_body ⊗ q*`. The navigation frame is **North-West-Up (NWU)**. The body frame is the IMU axes of `$IMU` and the accel/gyro packets. Identity (1, 0, 0, 0) means body x points North, y West and z Up.
+            *   Example: lying flat, face up, with the light edge (+y) pointing North. Body x is then East, so q = (√½, 0, 0, −√½), a −90° yaw. In ENU this pose is identity. Identity in NWU is the same flat pose with the light edge pointing West.
+        *   **Heading:**
+            *   Until the ESKF aligns heading from GNSS, heading is relative: tilt (roll/pitch) is absolute, but yaw starts at an arbitrary value at power-on and drifts slowly with gyro bias. No magnetometer is used.
+            *   Alignment needs about 20 s of real GNSS-measured acceleration, which in practice happens during the climb to exit or at exit.
+            *   On alignment, yaw **steps once** to true heading. The step is logged in EVENT.CSV as "ESKF: heading aligned, rotated N deg".
+            *   After 10 s without GNSS updates the filter falls back to relative heading. It can step again when it re-aligns.
+            *   Clients that render a view (VR) should tolerate a single yaw step, or re-center on it.
+        *   **Rate and bandwidth:**
+            *   Outputs are produced at `Att_Rate` Hz (default 60) and decimated by the attitude divider (`sensor_id` 5).
+            *   `BLE_Att_Divider: 0` (default) auto-calculates the divider within the shared ~1500 B/s budget, alongside the other sensors at 13 bytes per packet. With GNSS at high rates this can leave only a few Hz for attitude.
+            *   For VR use, set `BLE_Att_Divider: 1` in config.txt or with `SD_CMD_SET_BLE_DIVIDER`. Use `SD_CMD_GET_BLE_DIVIDER` / `SD_CMD_GET_BLE_BUDGET` to confirm the result.
+        *   Default Mask: `0xC0` (all fields enabled). Not configurable over BLE.
+        *   **Migrating from the old gyro-packet quaternion** (firmware with MotionFX, `GYRO_BLE_BIT_QUATERNION` `0x10`):
+            *   Subscribe to this characteristic instead of reading the quaternion from `SD_GYRO_Measurement`. The gyro packet no longer carries it, and its max length is now 20 bytes.
+            *   The int16 × 10000 encoding is unchanged, and so is the body frame (IMU axes). The navigation frame changed from ENU to NWU.
+            *   To keep ENU, pre-multiply by a +90° rotation about Up: `q_enu = (√½, 0, 0, √½) ⊗ q_nwu`.
+            *   The heading reference changed from magnetic (MotionFX) to GNSS-aligned or relative, as described above.
 
 ### 3. Starter_Pistol Service
 
@@ -567,18 +559,18 @@ FlySight 2 also implements standard BLE services:
     *   **Bandwidth Management:** Total BLE bandwidth is limited to ~1500 bytes/sec sustained. Use dividers to stay within this limit, especially at high sensor ODRs. The firmware includes auto-calculation of dividers (set divider=0 in config.txt).
     *   **IMU Data Architecture:** Accelerometer and gyroscope are read simultaneously from the same LSM6DSO chip on each data-ready interrupt, but transmitted as separate characteristics. Both packets share the same timestamp when read together. Gyro packets are transmitted immediately after accel packets for the same data-ready event.
     *   **Timestamps:** All sensor packets include a millisecond timestamp (`time`) field when the time bit is set in the mask. Use these for synchronization and data fusion across sensors.
-    *   **Default Masks:** Most sensors enable all fields by default (time, sensor data, temperature). Gyro includes quaternion by default when fusion is enabled.
+    *   **Default Masks:** Most sensors enable all fields by default (time, sensor data, temperature).
 *   **Coordinate Frames:**
     *   **IMU (Accelerometer/Gyroscope):** Uses the device's physical coordinate system. Refer to hardware documentation for axis orientation.
-    *   **Quaternion:** North-West-Up (NWU) frame when sensor fusion is enabled. Identity quaternion (1, 0, 0, 0) when fusion is disabled.
+    *   **Attitude (`SD_ATT_Measurement`):** body (IMU axes) to North-West-Up. See the characteristic for heading behaviour and ENU conversion.
     *   **GNSS:** Standard WGS84 coordinate system (latitude/longitude in degrees × 10⁷, altitude in mm).
 *   **Data Type Precision:**
     *   **Accelerometer:** int32_t, g × 100000 (e.g., 1g = 100000, 9.81m/s² = 100000)
     *   **Gyroscope:** int32_t, deg/s × 1000 (e.g., 90°/s = 90000)
-    *   **Quaternion:** int16_t, component × 10000 (e.g., 1.0 = 10000, normalized magnitude = 10000)
     *   **Magnetometer:** int16_t, mGauss (milligauss)
     *   **Barometer:** int32_t, Pa × 100
     *   **Humidity:** uint16_t, % × 10 (e.g., 45.3% = 453)
+    *   **Attitude quaternion:** int16_t, component × 10000 (1.0 = 10000)
     *   **Temperature:** int16_t, sensor-dependent scaling
     *   **Temperature (Baro/Accel/Gyro):** °C × 100 (e.g., 25.5°C = 2550)
     *   **Temperature (Hum/Mag):** °C × 10 (e.g., 25.5°C = 255)
@@ -601,8 +593,9 @@ FlySight 2 also implements standard BLE services:
 | Baro Measurement        | `SD_BARO_Measurement`     | `00000008-8e22-4541-9d4c-21edae82ed19`       | Sensor_Data        | Read, Notify           | 12 (Var)           |
 | Humidity Measurement    | `SD_HUM_Measurement`      | `0000000C-8e22-4541-9d4c-21edae82ed19`       | Sensor_Data        | Read, Notify           | 12 (Var)           |
 | Accel Measurement       | `SD_ACCEL_Measurement`    | `00000009-8e22-4541-9d4c-21edae82ed19`       | Sensor_Data        | Read, Notify           | 20 (Var)           |
-| Gyro Measurement        | `SD_GYRO_Measurement`     | `0000000A-8e22-4541-9d4c-21edae82ed19`       | Sensor_Data        | Read, Notify           | 28 (Var)           |
+| Gyro Measurement        | `SD_GYRO_Measurement`     | `0000000A-8e22-4541-9d4c-21edae82ed19`       | Sensor_Data        | Read, Notify           | 20 (Var)           |
 | Mag Measurement         | `SD_MAG_Measurement`      | `0000000B-8e22-4541-9d4c-21edae82ed19`       | Sensor_Data        | Read, Notify           | 14 (Var)           |
+| Attitude Measurement    | `SD_ATT_Measurement`      | `0000000D-8e22-4541-9d4c-21edae82ed19`       | Sensor_Data        | Read, Notify           | 13 (Var)           |
 | Starter Pistol Service  |                           | `00000002-cc7a-482a-984a-7f2ed5b3e58f`       | Starter_Pistol     |                        | N/A                |
 | Starter Pistol Control  | `SP_Control_Point`        | `00000003-8e22-4541-9d4c-21edae82ed19`       | Starter_Pistol     | Write, Indicate        | 20 (Var)           |
 | Starter Pistol Result   | `SP_Result`               | `00000004-8e22-4541-9d4c-21edae82ed19`       | Starter_Pistol     | Read, Indicate         | 9 (Const)          |

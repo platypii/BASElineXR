@@ -10,7 +10,6 @@ import com.meta.spatial.core.Vector3
 import com.meta.spatial.toolkit.SpatialActivityManager
 import com.meta.spatial.toolkit.Visible
 import com.platypii.baselinexr.bluetooth.Flysight2ControlPoint
-import com.platypii.baselinexr.calibration.DeviceMagCal
 import com.platypii.baselinexr.events.BluetoothEvent
 import com.platypii.baselinexr.events.FlysightModeEvent
 import org.greenrobot.eventbus.EventBus
@@ -48,8 +47,6 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
     private var getSensorOdrsButton: Button? = null
     private var getRatesButton: Button? = null
     private var getBleBudgetButton: Button? = null
-    private var getMagCalButton: Button? = null
-    private var resetMagCalButton: Button? = null
     private var extSyncValueInput: EditText? = null
     private var setExtSyncButton: Button? = null
     private var gnssModelLabel: TextView? = null
@@ -152,8 +149,6 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
         getSensorOdrsButton: Button?,
         getRatesButton: Button?,
         getBleBudgetButton: Button?,
-        getMagCalButton: Button?,
-        resetMagCalButton: Button?,
         extSyncValueInput: EditText?,
         setExtSyncButton: Button?,
         gnssModelLabel: TextView?,
@@ -169,7 +164,8 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
         humOdr: TextView?, humDivider: TextView?, humDivDec: Button?, humDivInc: Button?, humRate: TextView?, humSet: Button?,
         accelOdr: TextView?, accelDivider: TextView?, accelDivDec: Button?, accelDivInc: Button?, accelRate: TextView?, accelSet: Button?,
         gyroOdr: TextView?, gyroDivider: TextView?, gyroDivDec: Button?, gyroDivInc: Button?, gyroRate: TextView?, gyroSet: Button?,
-        magOdr: TextView?, magDivider: TextView?, magDivDec: Button?, magDivInc: Button?, magRate: TextView?, magSet: Button?
+        magOdr: TextView?, magDivider: TextView?, magDivDec: Button?, magDivInc: Button?, magRate: TextView?, magSet: Button?,
+        attOdr: TextView?, attDivider: TextView?, attDivDec: Button?, attDivInc: Button?, attRate: TextView?, attSet: Button?
     ) {
         this.connectionStatus = connectionStatus
         this.deviceMode = deviceMode
@@ -189,8 +185,6 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
         this.getSensorOdrsButton = getSensorOdrsButton
         this.getRatesButton = getRatesButton
         this.getBleBudgetButton = getBleBudgetButton
-        this.getMagCalButton = getMagCalButton
-        this.resetMagCalButton = resetMagCalButton
         this.extSyncValueInput = extSyncValueInput
         this.setExtSyncButton = setExtSyncButton
         this.gnssModelLabel = gnssModelLabel
@@ -218,6 +212,9 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
         sensorRows[Flysight2ControlPoint.SENSOR_MAG].apply {
             odrText = magOdr; dividerText = magDivider; divDecButton = magDivDec; divIncButton = magDivInc; rateText = magRate; setButton = magSet
         }
+        sensorRows[Flysight2ControlPoint.SENSOR_ATT].apply {
+            odrText = attOdr; dividerText = attDivider; divDecButton = attDivDec; divIncButton = attDivInc; rateText = attRate; setButton = attSet
+        }
         
         // Set up button click listeners
         setSleepButton?.setOnClickListener { onSetSleepClick() }
@@ -231,8 +228,6 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
         getSensorOdrsButton?.setOnClickListener { onGetSensorOdrsClick() }
         getRatesButton?.setOnClickListener { onGetRatesClick() }
         getBleBudgetButton?.setOnClickListener { onGetBleBudgetClick() }
-        getMagCalButton?.setOnClickListener { onGetMagCalClick() }
-        resetMagCalButton?.setOnClickListener { onResetMagCalClick() }
         setExtSyncButton?.setOnClickListener { onSetExtSyncClick() }
         gnssModelSetButton?.setOnClickListener { onSetGnssModelClick() }
         gnssRateSetButton?.setOnClickListener { onSetGnssRateClick() }
@@ -387,10 +382,10 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
         val controlPoint = Services.bluetooth?.flysightProtocol?.controlPoint
         if (controlPoint != null) {
             // Request all dividers
-            for (i in 0..4) {
+            for (i in 0 until Flysight2ControlPoint.SENSOR_COUNT) {
                 controlPoint.getBleDivider(i)
             }
-            appendLog("Sent: GET_DIVIDER(0-4)")
+            appendLog("Sent: GET_DIVIDER(0-${Flysight2ControlPoint.SENSOR_COUNT - 1})")
         } else {
             appendLog("Error: Not connected")
         }
@@ -428,18 +423,6 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
         Log.i(TAG, "Get BLE Budget button clicked")
         val ok = Services.bluetooth?.flysightProtocol?.controlPoint?.getBleBudget() ?: false
         if (!ok) appendLog("Get BLE BW: not connected")
-    }
-
-    private fun onGetMagCalClick() {
-        Log.i(TAG, "Get Mag Cal button clicked")
-        val ok = Services.bluetooth?.flysightProtocol?.controlPoint?.getMagCal() ?: false
-        if (!ok) appendLog("Get MagCal: not connected")
-    }
-
-    private fun onResetMagCalClick() {
-        Log.i(TAG, "Reset Mag Cal button clicked")
-        val ok = Services.bluetooth?.flysightProtocol?.controlPoint?.resetMagCal() ?: false
-        if (!ok) appendLog("Reset MagCal: not connected")
     }
 
     private fun onSetExtSyncClick() {
@@ -617,23 +600,6 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
                         appendLog("GET_BLE_BUDGET: $statusStr")
                     }
                 }
-                Flysight2ControlPoint.SD_CMD_RESET_MAG_CAL.toInt() -> {
-                    appendLog("RESET_MAG_CAL: $statusStr")
-                }
-                Flysight2ControlPoint.SD_CMD_GET_MAG_CAL.toInt() -> {
-                    if (status == Flysight2ControlPoint.CP_STATUS_SUCCESS && data != null && data.size >= 7) {
-                        fun i16le(i: Int) = ((data[i].toInt() and 0xFF) or ((data[i + 1].toInt() and 0xFF) shl 8)).toShort().toInt()
-                        val hxMg = i16le(0)
-                        val hyMg = i16le(2)
-                        val hzMg = i16le(4)
-                        val quality = data[6].toInt() and 0xFF
-                        val cal = DeviceMagCal(hxMg / 1000f, hyMg / 1000f, hzMg / 1000f, quality)
-                        Services.deviceMagCal = cal
-                        appendLog("MagCal: ${cal.qualityLabel}  hi=($hxMg,$hyMg,$hzMg)mG")
-                    } else {
-                        appendLog("GET_MAG_CAL: $statusStr")
-                    }
-                }
                 else -> {
                     appendLog("Response 0x${opcode.toString(16)}: $statusStr")
                 }
@@ -657,7 +623,7 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
     
     private fun updateDividerDisplay() {
         val sb = StringBuilder("Dividers: ")
-        val names = arrayOf("B", "H", "A", "G", "M")
+        val names = arrayOf("B", "H", "A", "G", "M", "Att")
         for (i in 0 until Flysight2ControlPoint.SENSOR_COUNT) {
             if (i > 0) sb.append(" ")
             sb.append(names[i]).append("=")

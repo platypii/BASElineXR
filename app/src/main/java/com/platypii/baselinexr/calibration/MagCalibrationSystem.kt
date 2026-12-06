@@ -425,27 +425,6 @@ class MagCalibrationSystem : SystemBase() {
     }
     
     /**
-     * Send hard iron calibration offsets to FlySight 2 via BLE control point.
-     * Offsets are converted from gauss to milligauss (int16_t) on the device side.
-     */
-    private fun sendHardIronToFlySight(result: MagCalibrationResult) {
-        val controlPoint = Services.bluetooth?.flysightProtocol?.controlPoint
-        if (controlPoint == null) {
-            Log.w(TAG, "Cannot send hard iron to FlySight: not connected")
-            updateCalibrationStatus("Hard Iron Applied (BLE N/A)", "#FFFF88")
-            return
-        }
-        val ok = controlPoint.setMagHardIron(result.offsetX, result.offsetY, result.offsetZ)
-        if (ok) {
-            Log.i(TAG, "Sent hard iron to FlySight: (${result.offsetX}, ${result.offsetY}, ${result.offsetZ})")
-            updateCalibrationStatus("Hard Iron Sent to FS", "#88FF88")
-        } else {
-            Log.e(TAG, "Failed to send hard iron to FlySight")
-            updateCalibrationStatus("Hard Iron BLE Failed", "#FF8888")
-        }
-    }
-    
-    /**
      * Apply full calibration (hard iron + soft iron) to AHRS adapter.
      */
     private fun applyFullCalibration() {

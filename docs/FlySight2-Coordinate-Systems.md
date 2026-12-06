@@ -2,9 +2,11 @@
 
 This document describes the coordinate systems used by the FlySight 2 sensor fusion and how orientation data is interpreted in BASElineXR.
 
-## NWU World Frame
+## ENU World Frame
 
-The FlySight 2 sensor fusion outputs quaternions in the **NWU (North-West-Up)** coordinate frame:
+The FlySight 2 streams attitude on the `SD_ATT_Measurement` BLE characteristic (`0000000D-...`, see [ble.md](../ble.md)) as a body → **NWU (North-West-Up)** quaternion from the on-device ESKF. `ImuCorrelator` converts it on receipt to body → **ENU (East-North-Up)** with `q_enu = (√½, 0, 0, √½) ⊗ q_nwu`, so every `MImuData` quaternion in the app is ENU. At identity `(1, 0, 0, 0)`, the device is flat with its front edge pointing North.
+
+Heading is relative (arbitrary yaw, slow drift) until the ESKF aligns it from GNSS, at which point yaw steps once to true heading. No magnetometer is used.
 
 - **+X** → East
 - **+Y** → North  
@@ -89,12 +91,12 @@ When mounted on a pilot (typical wingsuit configuration):
   - **+Y** → Up (pilot's head direction)
   - **+Z** → South (pilot faces -Z = North)
 
-The quaternion from sensor fusion represents the **absolute NWU orientation**, not pilot-relative. To get pilot-centric values (heading, pitch, roll of the pilot), you would need to:
+The quaternion from sensor fusion represents the **absolute ENU orientation**, not pilot-relative. To get pilot-centric values (heading, pitch, roll of the pilot), you would need to:
 
 1. Pre-multiply by the inverse mount rotation, OR
 2. Transform the Euler angles after extraction
 
-For the Raw Sensor Data panel, we display **raw NWU Euler angles** without mount compensation, which is useful for:
+For the Raw Sensor Data panel, we display **raw ENU Euler angles** without mount compensation, which is useful for:
 - Verifying sensor fusion is working correctly
 - Debugging device orientation
 - Understanding the raw sensor output

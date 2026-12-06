@@ -364,19 +364,10 @@ class RawSensorVisualizationSystem : SystemBase() {
         // chip (X=West, Y=North, Z=Down) → ENU body (X=East, Y=North, Z=Up): negate X and Z
         val enuBodyMag = Vector3(-mag.magX, mag.magY, -mag.magZ)
 
-        // Step 2: Apply hard iron calibration (values in ENU body frame)
-        val cal = Services.deviceMagCal
-        val calibratedMag = if (cal != null) {
-            Vector3(
-                enuBodyMag.x - cal.hardIronX,
-                enuBodyMag.y - cal.hardIronY,
-                enuBodyMag.z - cal.hardIronZ
-            )
-        } else enuBodyMag
-
-        // Step 3: Rotate ENU body → ENU world using empirical quaternion (same as device model)
+        // Rotate ENU body → ENU world using empirical quaternion (same as device model)
+        // Raw (uncalibrated) mag: the FlySight no longer provides a hard-iron calibration
         val empiricalQuat = Quaternion(-imu.qx, imu.qz, imu.qy, imu.qw)
-        val enuMag = SensorMath.rotateVectorByQuaternion(calibratedMag, empiricalQuat)
+        val enuMag = SensorMath.rotateVectorByQuaternion(enuBodyMag, empiricalQuat)
 
         // Step 4: ENU world → Meta Spatial world: (E, N, U) → (E, U, -N)
         val metaMag = Vector3(enuMag.x, enuMag.z, -enuMag.y)

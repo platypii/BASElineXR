@@ -18,8 +18,10 @@ import java.util.UUID;
  * - 0x11: GET_BLE_DIVIDER
  * - 0x12: SET_GNSS_MODEL
  * - 0x13: SET_GNSS_RATE
- * - 0x20: SET_FUSION_MAG_HARD
- * - 0x21: SET_FUSION_MAG_SOFT
+ * - 0x31: GET_SENSOR_ODRS
+ * - 0x32: GET_RATES
+ * - 0x33: GET_BLE_BUDGET
+ * (0x20, 0x21, 0x22, 0x34 are retired MotionFX mag-cal opcodes and must not be sent)
  * 
  * DS_Control_Point (Device State) commands:
  * - 0x01: GET_FW_VERSION
@@ -47,13 +49,9 @@ public class Flysight2ControlPoint {
     public static final byte SD_CMD_GET_BLE_DIVIDER = 0x11;
     public static final byte SD_CMD_SET_GNSS_MODEL = 0x12;
     public static final byte SD_CMD_SET_GNSS_RATE = 0x13;
-    public static final byte SD_CMD_SET_FUSION_MAG_HARD = 0x20;
-    public static final byte SD_CMD_SET_FUSION_MAG_SOFT = 0x21;
-    public static final byte SD_CMD_RESET_MAG_CAL = 0x22;
     public static final byte SD_CMD_GET_SENSOR_ODRS = 0x31;
     public static final byte SD_CMD_GET_RATES = 0x32;
     public static final byte SD_CMD_GET_BLE_BUDGET = 0x33;
-    public static final byte SD_CMD_GET_MAG_CAL = 0x34;
 
     // DS_Control_Point opcodes
     public static final byte DS_CMD_GET_FW_VERSION = 0x01;
@@ -73,10 +71,11 @@ public class Flysight2ControlPoint {
     public static final int SENSOR_ACCEL = 2;
     public static final int SENSOR_GYRO = 3;
     public static final int SENSOR_MAG = 4;
-    public static final int SENSOR_COUNT = 5;
+    public static final int SENSOR_ATT = 5;
+    public static final int SENSOR_COUNT = 6;
 
     // Sensor names for display
-    public static final String[] SENSOR_NAMES = {"Baro", "Hum", "Accel", "Gyro", "Mag"};
+    public static final String[] SENSOR_NAMES = {"Baro", "Hum", "Accel", "Gyro", "Mag", "Att"};
 
     // ODR values in Hz for each sensor (index = ODR setting from config.txt)
     // Baro (LPS22HH): ODR 0-7
@@ -89,10 +88,12 @@ public class Flysight2ControlPoint {
     public static final double[] GYRO_ODR_HZ = {0, 12.5, 26, 52, 104, 208, 416, 833, 1666, 3333, 6666};
     // Mag (LIS2MDL): ODR 0-3
     public static final double[] MAG_ODR_HZ = {10, 20, 50, 100};
+    // Attitude (ESKF): output rate is Att_Rate in config.txt (default 60 Hz)
+    public static final double[] ATT_RATE_HZ = {60};
 
     // Default ODR index for each sensor (from FlySight firmware defaults)
-    // {Baro=2, Hum=1, Accel=1, Gyro=1, Mag=0}
-    public static final int[] DEFAULT_ODR_INDEX = {2, 1, 1, 1, 0};
+    // {Baro=2, Hum=1, Accel=1, Gyro=1, Mag=0, Att=0}
+    public static final int[] DEFAULT_ODR_INDEX = {2, 1, 1, 1, 0, 0};
 
     // Common divider values for dropdown selection
     public static final int[] DIVIDER_VALUES = {0, 1, 2, 4, 8, 16, 32, 64};
@@ -153,7 +154,7 @@ public class Flysight2ControlPoint {
 
     /**
      * Set BLE transmission divider for a sensor
-     * @param sensorId 0=Baro, 1=Hum, 2=Accel, 3=Gyro, 4=Mag
+     * @param sensorId 0=Baro, 1=Hum, 2=Accel, 3=Gyro, 4=Mag, 5=Attitude
      * @param divider Decimation factor (1-65535). 1=every sample, 20=every 20th sample
      * @return true if write was queued successfully
      */
@@ -175,7 +176,7 @@ public class Flysight2ControlPoint {
 
     /**
      * Get current BLE divider for a sensor
-     * @param sensorId 0=Baro, 1=Hum, 2=Accel, 3=Gyro, 4=Mag
+     * @param sensorId 0=Baro, 1=Hum, 2=Accel, 3=Gyro, 4=Mag, 5=Attitude
      */
     public boolean getBleDivider(int sensorId) {
         if (peripheral == null) {
@@ -202,6 +203,7 @@ public class Flysight2ControlPoint {
         setBleDivider(SENSOR_ACCEL, divider);
         setBleDivider(SENSOR_GYRO, divider);
         setBleDivider(SENSOR_MAG, divider);
+        setBleDivider(SENSOR_ATT, divider);
     }
 
     /**
@@ -238,36 +240,6 @@ public class Flysight2ControlPoint {
         };
         boolean ok = peripheral.writeCharacteristic(sensorDataService, sdControlPoint, cmd, WriteType.WITH_RESPONSE);
         Log.i(TAG, "setGnssRateMs rateMs=" + rateMs + " ok=" + ok);
-        return ok;
-    }
-
-    /**
-     * Set magnetometer hard-iron calibration offsets on FlySight 2.
-     * Payload: [opcode(0x20)] [x_offset (int16_t LE)] [y_offset (int16_t LE)] [z_offset (int16_t LE)]
-     * Offsets are in milligauss.
-     *
-     * @param offsetXGauss Hard iron X offset in gauss
-     * @param offsetYGauss Hard iron Y offset in gauss
-     * @param offsetZGauss Hard iron Z offset in gauss
-     * @return true if write was queued successfully
-     */
-    public boolean setMagHardIron(float offsetXGauss, float offsetYGauss, float offsetZGauss) {
-        if (peripheral == null) {
-            Log.w(TAG, "setMagHardIron: no peripheral connected");
-            return false;
-        }
-        // Convert gauss to milligauss
-        short xMg = (short) Math.round(offsetXGauss * 1000.0);
-        short yMg = (short) Math.round(offsetYGauss * 1000.0);
-        short zMg = (short) Math.round(offsetZGauss * 1000.0);
-        byte[] cmd = new byte[] {
-            SD_CMD_SET_FUSION_MAG_HARD,
-            (byte) (xMg & 0xFF), (byte) ((xMg >> 8) & 0xFF),
-            (byte) (yMg & 0xFF), (byte) ((yMg >> 8) & 0xFF),
-            (byte) (zMg & 0xFF), (byte) ((zMg >> 8) & 0xFF)
-        };
-        boolean ok = peripheral.writeCharacteristic(sensorDataService, sdControlPoint, cmd, WriteType.WITH_RESPONSE);
-        Log.i(TAG, "setMagHardIron x=" + xMg + " y=" + yMg + " z=" + zMg + " mg, ok=" + ok);
         return ok;
     }
 
@@ -475,40 +447,6 @@ public class Flysight2ControlPoint {
     }
 
     /**
-     * Reset magnetometer hard-iron calibration and restart collection from scratch.
-     * Deletes MAGCAL.BIN, zeroes fusion hard-iron correction, restarts MotionFX MagCal algorithm.
-     * Only valid in Active Mode (SD card must be mounted).
-     * Response: [0xF0][0x22][status]
-     */
-    public boolean resetMagCal() {
-        if (peripheral == null) {
-            Log.w(TAG, "resetMagCal: no peripheral connected");
-            return false;
-        }
-        byte[] cmd = new byte[]{ SD_CMD_RESET_MAG_CAL };
-        boolean ok = peripheral.writeCharacteristic(sensorDataService, sdControlPoint, cmd, WriteType.WITH_RESPONSE);
-        Log.i(TAG, "resetMagCal ok=" + ok);
-        return ok;
-    }
-
-    /**
-     * Request current magnetometer calibration from FlySight 2 via SD_CMD_GET_MAG_CAL (0x34).
-     * Works in any connected mode.
-     * Response: [0xF0][0x34][0x01][hx i16 LE][hy i16 LE][hz i16 LE][quality u8]  (10 bytes total)
-     * Hard iron offsets in milligauss, ENU device frame. Quality: 0=UNKNOWN 1=POOR 2=OK 3=GOOD.
-     */
-    public boolean getMagCal() {
-        if (peripheral == null) {
-            Log.w(TAG, "getMagCal: no peripheral connected");
-            return false;
-        }
-        byte[] cmd = new byte[]{ SD_CMD_GET_MAG_CAL };
-        boolean ok = peripheral.writeCharacteristic(sensorDataService, sdControlPoint, cmd, WriteType.WITH_RESPONSE);
-        Log.i(TAG, "getMagCal ok=" + ok);
-        return ok;
-    }
-
-    /**
      * Process incoming control point response.
      * Standard format: [0xF0] [Request Opcode] [Status] [Optional Data...]
      */
@@ -579,7 +517,7 @@ public class Flysight2ControlPoint {
 
     /**
      * Get ODR values array for a sensor
-     * @param sensorId 0=Baro, 1=Hum, 2=Accel, 3=Gyro, 4=Mag
+     * @param sensorId 0=Baro, 1=Hum, 2=Accel, 3=Gyro, 4=Mag, 5=Attitude
      * @return Array of Hz values for each ODR setting
      */
     public static double[] getOdrValues(int sensorId) {
@@ -589,6 +527,7 @@ public class Flysight2ControlPoint {
             case SENSOR_ACCEL: return ACCEL_ODR_HZ;
             case SENSOR_GYRO: return GYRO_ODR_HZ;
             case SENSOR_MAG: return MAG_ODR_HZ;
+            case SENSOR_ATT: return ATT_RATE_HZ;
             default: return new double[]{0};
         }
     }
