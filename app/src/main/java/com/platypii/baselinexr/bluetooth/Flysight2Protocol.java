@@ -12,6 +12,8 @@ import com.platypii.baselinexr.measurements.MTimeSync;
 import com.platypii.baselinexr.util.Exceptions;
 import com.platypii.baselinexr.util.PubSub;
 
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothGattCharacteristic;
 import android.bluetooth.le.ScanRecord;
 import android.os.ParcelUuid;
@@ -19,6 +21,7 @@ import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.welie.blessed.BluetoothPeripheral;
+import com.welie.blessed.BondState;
 import com.welie.blessed.GattStatus;
 import com.welie.blessed.WriteType;
 import org.greenrobot.eventbus.EventBus;
@@ -26,6 +29,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 public class Flysight2Protocol extends BleProtocol {
@@ -62,6 +66,9 @@ public class Flysight2Protocol extends BleProtocol {
     
     // Track if we've pinned the MAC for this connection
     private boolean macPinned = false;
+
+    // True when connecting to a FlySight in pairing request mode, which must be bonded first
+    private volatile boolean pairingConnection = false;
 
     // Flysight services
     private static final UUID flysightService0 = UUID.fromString("00000000-cc7a-482a-984a-7f2ed5b3e58f"); // File Transfer
@@ -159,9 +166,15 @@ public class Flysight2Protocol extends BleProtocol {
             if (mfgData != null && mfgData.length >= 1) {
                 int statusByte = mfgData[0] & 0xFF;
                 if (statusByte == 0x01) {
-                    // Device is in pairing request mode - skip it to avoid pairing popup
-                    Log.w(TAG, "Skipping FlySight " + address + " - device is in pairing mode (status=0x01)");
-                    return false;
+                    // Pairing request mode: only connect (and bond) if the Quest has no bonded FlySight,
+                    // otherwise skip it to avoid pairing popups from other devices
+                    if (hasBondedFlysight()) {
+                        Log.w(TAG, "Skipping FlySight " + address + " - device is in pairing mode (status=0x01)");
+                        return false;
+                    }
+                    Log.i(TAG, "FlySight " + address + " is in pairing mode and no FlySight is bonded, connecting to pair");
+                    pairingConnection = true;
+                    return true;
                 }
                 Log.i(TAG, "Found FlySight device! " + name + " " + address + " (status=0x" + String.format("%02X", statusByte) + ", svcUuid=" + hasServiceUuid + ")");
             } else {
@@ -171,7 +184,31 @@ public class Flysight2Protocol extends BleProtocol {
             Log.i(TAG, "Found FlySight device! " + name + " " + address + " (no scan record)");
         }
         
+        pairingConnection = false;
         return true;
+    }
+
+    /**
+     * True if the Quest already has a bonded FlySight. Unknown (no permission) counts as bonded,
+     * so we never connect to pairing-mode devices unexpectedly.
+     */
+    private boolean hasBondedFlysight() {
+        try {
+            final BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+            if (adapter == null) return true;
+            final Set<BluetoothDevice> bonded = adapter.getBondedDevices();
+            if (bonded == null) return true;
+            for (BluetoothDevice device : bonded) {
+                final String bondedName = device.getName();
+                if ("KFS".equals(bondedName) || "FlySightDev".equals(bondedName)) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (SecurityException e) {
+            Log.w(TAG, "Cannot read bonded devices", e);
+            return true;
+        }
     }
 
     @Override
@@ -228,10 +265,46 @@ public class Flysight2Protocol extends BleProtocol {
             // Continue anyway - firmware variations may have different service layouts
         }
         
+        if (pairingConnection && peripheral.getBondState() != BondState.BONDED) {
+            // Connected to a FlySight in pairing mode: bond first, then continue in onBondingSucceeded
+            if (peripheral.getBondState() == BondState.BONDING) {
+                Log.i(TAG, "Bonding already in progress with " + peripheral.getAddress());
+            } else {
+                boolean ok = peripheral.createBond();
+                Log.i(TAG, "createBond " + peripheral.getAddress() + " ok=" + ok);
+            }
+            return;
+        }
+        pairingConnection = false;
+        startSession(peripheral);
+    }
+
+    private void startSession(@NonNull BluetoothPeripheral peripheral) {
         peripheral.requestMtu(256);
         // Heartbeat keeps connection alive by resetting the 30s BLE idle timeout
         // This is needed when no sensor data is flowing (custom firmware may not stream)
         startHeartbeat(peripheral, flysightService0, flysightCharacteristicRX);
+    }
+
+    @Override
+    public void onBondingStarted(@NonNull BluetoothPeripheral peripheral) {
+        Log.i(TAG, "Bonding started with " + peripheral.getAddress());
+    }
+
+    @Override
+    public void onBondingSucceeded(@NonNull BluetoothPeripheral peripheral) {
+        Log.i(TAG, "Bonding succeeded with " + peripheral.getAddress() + " " + peripheral.getName());
+        if (pairingConnection) {
+            pairingConnection = false;
+            startSession(peripheral);
+        }
+    }
+
+    @Override
+    public void onBondingFailed(@NonNull BluetoothPeripheral peripheral) {
+        Log.e(TAG, "Bonding failed with " + peripheral.getAddress() + ", disconnecting");
+        pairingConnection = false;
+        peripheral.cancelConnection();
     }
 
     // Track which peripheral we're connected to for delayed commands

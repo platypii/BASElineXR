@@ -14,6 +14,7 @@
 | **Heartbeat/Ping** | ✓ Full | Sends `0xfe` to File Transfer RX every 14.5s to prevent 30s timeout |
 | **Mode Tracking** | ✓ Full | Subscribes to DS_Mode, tracks SLEEP/ACTIVE/etc. |
 | **Manufacturer ID Filter** | ✓ Full | Filters by 0x09DB and checks pairing status byte |
+| **In-app Pairing** | ✓ Full | If the Quest has no bonded FlySight, connects to one in pairing mode and calls `createBond()` |
 
 ### Not Implemented ✗
 
@@ -24,13 +25,12 @@
 | **Go-Back-N ARQ** | ✗ | Not needed without file transfer. |
 | **Battery Service** | ✗ | Not subscribed to. |
 | **Device Information Service** | ✗ | Not queried. |
-| **BLE Pairing Trigger** | ✗ | BASElineXR relies on Quest system-level Bluetooth pairing (double-tap FlySight button). |
 
 ### Implementation Details
 
 **Connection Flow:**
 1. Scan for devices named "FlySight" with manufacturer ID 0x09DB
-2. Check pairing status byte (skip devices in pairing mode 0x01)
+2. Check pairing status byte: devices in pairing mode (0x01) are skipped, unless the Quest has no bonded FlySight, in which case the app connects and bonds before continuing
 3. Connect and request MTU 256
 4. Start heartbeat on Service 0 / Char RX (`0xfe` every 14.5s)
 5. Subscribe to SD_Control_Point (Service 1 / Char 0x06)
@@ -61,7 +61,7 @@ The interface utilizes standard BLE GATT services where applicable, but primaril
 
 ### Pairing, Bonding, and Security
 
-> **BASElineXR Note:** BASElineXR does NOT implement the "read secure characteristic to trigger pairing" flow. Instead, pairing is handled at the Quest system level (Settings > Devices > Bluetooth). User double-taps FlySight button to enter Pairing Request Mode, then pairs via Quest system UI. BASElineXR only connects to already-bonded devices.
+> **BASElineXR Note:** Quest Settings > Bluetooth may not list the FlySight. Instead, with BASElineXR running and no FlySight bonded on the Quest, double-tap the FlySight button to enter Pairing Request Mode: the app connects to it and calls `createBond()` (Just Works). Once a FlySight is bonded, the app ignores devices in pairing mode to avoid pairing popups.
 
 FlySight 2 employs BLE security features (bonding and whitelisting) to prevent unauthorized access.
 

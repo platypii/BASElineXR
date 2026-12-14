@@ -20,9 +20,10 @@ In order to install development apps on the quest, you must:
 ## Ground Setup
 
 1. Pair FlySight with Quest:
+   - Start BASElineXR on the Quest (with no FlySight paired in Quest Bluetooth settings)
    - Double-tap FlySight button (LED should be pulsing)
-   - Quest Settings > Bluetooth > Scan
-   - Click your FlySight in the list to pair it with the quest
+   - The app connects and pairs automatically; accept the pairing prompt if one appears
+   - (Quest Settings > Bluetooth may not list the FlySight, so pair from the app)
 2. Install app:
    - Install Android Studio
    - Enable developer mode in Quest settings
