@@ -6,7 +6,7 @@ import androidx.annotation.NonNull;
  * IMU measurement from FlySight SENSOR.CSV or BLE
  * Format: $IMU,time,wx,wy,wz,ax,ay,az,temperature
  * Units: s, deg/s, deg/s, deg/s, g, g, g, deg C
- * Quaternion (optional, from sensor fusion): NWU frame, normalized
+ * Quaternion (optional, from FlySight sensor fusion): ENU frame, normalized
  */
 public class MImuData extends Measurement {
 
@@ -23,7 +23,7 @@ public class MImuData extends Measurement {
     // Temperature
     public final float temperature;
 
-    // Quaternion from sensor fusion (NWU frame, normalized)
+    // Quaternion from FlySight sensor fusion (ENU frame, normalized)
     // NaN if not available (sensor fusion disabled)
     public final float qw;
     public final float qx;

@@ -169,7 +169,8 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
         humOdr: TextView?, humDivider: TextView?, humDivDec: Button?, humDivInc: Button?, humRate: TextView?, humSet: Button?,
         accelOdr: TextView?, accelDivider: TextView?, accelDivDec: Button?, accelDivInc: Button?, accelRate: TextView?, accelSet: Button?,
         gyroOdr: TextView?, gyroDivider: TextView?, gyroDivDec: Button?, gyroDivInc: Button?, gyroRate: TextView?, gyroSet: Button?,
-        magOdr: TextView?, magDivider: TextView?, magDivDec: Button?, magDivInc: Button?, magRate: TextView?, magSet: Button?
+        magOdr: TextView?, magDivider: TextView?, magDivDec: Button?, magDivInc: Button?, magRate: TextView?, magSet: Button?,
+        attOdr: TextView?, attDivider: TextView?, attDivDec: Button?, attDivInc: Button?, attRate: TextView?, attSet: Button?
     ) {
         this.connectionStatus = connectionStatus
         this.deviceMode = deviceMode
@@ -217,6 +218,9 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
         }
         sensorRows[Flysight2ControlPoint.SENSOR_MAG].apply {
             odrText = magOdr; dividerText = magDivider; divDecButton = magDivDec; divIncButton = magDivInc; rateText = magRate; setButton = magSet
+        }
+        sensorRows[Flysight2ControlPoint.SENSOR_ATT].apply {
+            odrText = attOdr; dividerText = attDivider; divDecButton = attDivDec; divIncButton = attDivInc; rateText = attRate; setButton = attSet
         }
         
         // Set up button click listeners
@@ -387,10 +391,10 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
         val controlPoint = Services.bluetooth?.flysightProtocol?.controlPoint
         if (controlPoint != null) {
             // Request all dividers
-            for (i in 0..4) {
+            for (i in 0 until Flysight2ControlPoint.SENSOR_COUNT) {
                 controlPoint.getBleDivider(i)
             }
-            appendLog("Sent: GET_DIVIDER(0-4)")
+            appendLog("Sent: GET_DIVIDER(0-${Flysight2ControlPoint.SENSOR_COUNT - 1})")
         } else {
             appendLog("Error: Not connected")
         }
@@ -657,7 +661,7 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
     
     private fun updateDividerDisplay() {
         val sb = StringBuilder("Dividers: ")
-        val names = arrayOf("B", "H", "A", "G", "M")
+        val names = arrayOf("B", "H", "A", "G", "M", "Att")
         for (i in 0 until Flysight2ControlPoint.SENSOR_COUNT) {
             if (i > 0) sb.append(" ")
             sb.append(names[i]).append("=")
@@ -776,18 +780,21 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
     }
     
     private fun onUnpinClick() {
-        Log.i(TAG, "Unpin button clicked")
-        val prefs = Services.bluetooth?.preferences
+        Log.i(TAG, "Forget button clicked")
+        val bluetooth = Services.bluetooth
         val act = activity
-        if (prefs != null && prefs.flysightPinnedMac != null && act != null) {
-            prefs.forgetFlysightDevice(act)
-            appendLog("Device unpinned")
-            updatePinnedDeviceDisplay()
-            // Restart bluetooth to scan for any device
-            Services.bluetooth?.restart(act)
-        } else {
-            appendLog("No device pinned")
+        if (bluetooth == null || act == null) {
+            appendLog("Forget: bluetooth not available")
+            return
         }
+        // Clear GATT cache + remove Quest bond (needed after reflashing firmware with a different GATT table)
+        val removed = bluetooth.ble.forgetFlysights()
+        if (bluetooth.preferences.flysightPinnedMac != null) {
+            bluetooth.preferences.forgetFlysightDevice(act)
+        }
+        appendLog("Forgot $removed FlySight bond(s). Double-tap FlySight to re-pair")
+        updatePinnedDeviceDisplay()
+        bluetooth.restart(act)
     }
     
     private fun updateShowRawButton() {

@@ -18,8 +18,9 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndkVersion = "27.0.12077973"
     }
+
+    ndkVersion = "27.0.12077973"
 
     packaging { resources.excludes.add("META-INF/LICENSE") }
 

@@ -11,6 +11,7 @@ import static com.platypii.baselinexr.bluetooth.BluetoothState.BT_STOPPING;
 
 import android.app.Activity;
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
 import android.bluetooth.le.ScanRecord;
 import android.bluetooth.le.ScanResult;
 import android.content.Intent;
@@ -228,6 +229,42 @@ public class BleService {
         Log.d(TAG, "BLE bluetooth state: " + BT_STATES[bluetoothState] + " -> " + BT_STATES[state]);
         bluetoothState = state;
         EventBus.getDefault().post(new BluetoothEvent());
+    }
+
+    /**
+     * Remove the Quest's bond with every FlySight, after clearing the GATT cache of the
+     * connected one. Needed after reflashing firmware with a different GATT table.
+     * Caller should restart bluetooth afterwards; the FlySight must then be re-paired
+     * (double-tap the button while the app is running).
+     * @return number of bonds removed
+     */
+    public int forgetFlysights() {
+        if (central == null) {
+            Log.w(TAG, "forgetFlysights: BLE not started");
+            return 0;
+        }
+        if (currentPeripheral != null) {
+            boolean cleared = currentPeripheral.clearServicesCache();
+            Log.i(TAG, "Cleared GATT cache for " + currentPeripheral.getAddress() + " ok=" + cleared);
+        }
+        int removed = 0;
+        try {
+            final BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+            if (adapter != null && adapter.getBondedDevices() != null) {
+                for (BluetoothDevice device : adapter.getBondedDevices()) {
+                    final String name = device.getName();
+                    if (Flysight2Protocol.isFlysightName(name)) {
+                        boolean ok = central.removeBond(device.getAddress());
+                        Log.i(TAG, "removeBond " + name + " " + device.getAddress() + " ok=" + ok);
+                        if (ok) removed++;
+                    }
+                }
+            }
+        } catch (SecurityException e) {
+            Log.e(TAG, "Permission exception while removing bonds", e);
+            Exceptions.report(e);
+        }
+        return removed;
     }
 
     public void stop() {

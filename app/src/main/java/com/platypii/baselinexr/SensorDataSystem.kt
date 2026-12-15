@@ -252,7 +252,7 @@ class SensorDataSystem : SystemBase() {
         // Euler angles from quaternion (if available from sensor fusion)
         // See docs/FlySight2-Coordinate-Systems.md for detailed explanation
         //
-        // NWU Frame at identity quaternion (1,0,0,0):
+        // ENU frame at identity quaternion (1,0,0,0):
         //   +X = East, +Y = North, +Z = Up
         //   Device flat, LED/light side (+Y local) pointing North
         //

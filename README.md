@@ -24,6 +24,7 @@ In order to install development apps on the quest, you must:
    - Double-tap FlySight button (LED should be pulsing)
    - The app connects and pairs automatically; accept the pairing prompt if one appears
    - (Quest Settings > Bluetooth may not list the FlySight, so pair from the app)
+   - After reflashing FlySight firmware with a different GATT table (e.g. developfusion ↔ developESKF), press **Forget** on the Control Point panel, then double-tap the FlySight to re-pair
 2. Install app:
    - Install Android Studio
    - Enable developer mode in Quest settings

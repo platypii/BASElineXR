@@ -374,6 +374,13 @@ class BaselineActivity : AppSystemActivity() {
                     val magDivInc = rootView?.findViewById<android.widget.Button>(R.id.sensor_mag_div_inc)
                     val magRate = rootView?.findViewById<TextView>(R.id.sensor_mag_rate)
                     val magSet = rootView?.findViewById<android.widget.Button>(R.id.sensor_mag_set)
+
+                    val attOdr = rootView?.findViewById<TextView>(R.id.sensor_att_odr)
+                    val attDivider = rootView?.findViewById<TextView>(R.id.sensor_att_divider)
+                    val attDivDec = rootView?.findViewById<android.widget.Button>(R.id.sensor_att_div_dec)
+                    val attDivInc = rootView?.findViewById<android.widget.Button>(R.id.sensor_att_div_inc)
+                    val attRate = rootView?.findViewById<TextView>(R.id.sensor_att_rate)
+                    val attSet = rootView?.findViewById<android.widget.Button>(R.id.sensor_att_set)
                     
                     controlPointSystem?.setViews(
                         connectionStatus,
@@ -411,7 +418,8 @@ class BaselineActivity : AppSystemActivity() {
                         humOdr, humDivider, humDivDec, humDivInc, humRate, humSet,
                         accelOdr, accelDivider, accelDivDec, accelDivInc, accelRate, accelSet,
                         gyroOdr, gyroDivider, gyroDivDec, gyroDivInc, gyroRate, gyroSet,
-                        magOdr, magDivider, magDivDec, magDivInc, magRate, magSet
+                        magOdr, magDivider, magDivDec, magDivInc, magRate, magSet,
+                        attOdr, attDivider, attDivDec, attDivInc, attRate, attSet
                     )
                 }
             },

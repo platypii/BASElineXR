@@ -15,6 +15,9 @@ import java.nio.ByteOrder;
  * FlySight 2 sends accel and gyro as separate BLE packets.
  * We store the latest accel data and combine with gyro when it arrives
  * to produce a unified MImuData. No timestamp correlation - just use latest values.
+ * The latest attitude (SD_ATT_Measurement, converted NWU -> ENU) is attached
+ * to each IMU sample when it is recent enough. Firmware without that characteristic
+ * (developfusion) still sends an ENU quaternion inside the gyro packet, used as a fallback.
  */
 public class ImuCorrelator {
     private static final String TAG = "ImuCorrelator";
@@ -25,6 +28,17 @@ public class ImuCorrelator {
     private float latestAz = 0;
     private float latestAccelTemp = Float.NaN;
     private boolean hasAccel = false;
+
+    // Latest attitude from SD_ATT_Measurement, already converted to ENU
+    // Attitude older than this (in sensor time) is not attached to IMU samples,
+    // e.g. after fusion is disabled and attitude packets stop
+    private static final long ATTITUDE_MAX_AGE_MS = 1000;
+    private float latestQw = Float.NaN;
+    private float latestQx = Float.NaN;
+    private float latestQy = Float.NaN;
+    private float latestQz = Float.NaN;
+    private long latestAttTimeMs = -1;
+    private boolean hasAttitude = false;
     
     /**
      * Process accelerometer BLE packet. Stores latest values for next gyro packet.
@@ -78,7 +92,8 @@ public class ImuCorrelator {
         
         // Parse timestamp
         long sensorTimeMs = 0;
-        if ((mask & 0x80) != 0) {
+        final boolean gyroHasTime = (mask & 0x80) != 0;
+        if (gyroHasTime) {
             sensorTimeMs = Integer.toUnsignedLong(buf.getInt());
         }
         
@@ -95,23 +110,16 @@ public class ImuCorrelator {
         if ((mask & 0x20) != 0) {
             gyroTemp = buf.getShort() / 100f;  // 0.01°C -> °C
         }
-        
-        // Parse quaternion (if present, sensor fusion enabled)
-        // Bytes 19-26: qw, qx, qy, qz as int16_t × 10000 (little-endian)
-        // Frame: ENU (East-North-Up) - see docs/FlySight2-Coordinate-Systems.md
-        // Identity (1,0,0,0): device flat, +X local = East, +Y local = North, +Z local = Up
-        float qw = Float.NaN, qx = Float.NaN, qy = Float.NaN, qz = Float.NaN;
-        if ((mask & 0x10) != 0) {
-            short rawW = buf.getShort();
-            short rawX = buf.getShort();
-            short rawY = buf.getShort();
-            short rawZ = buf.getShort();
-            qw = rawW / 10000f;
-            qx = rawX / 10000f;
-            qy = rawY / 10000f;
-            qz = rawZ / 10000f;
+        // Bit 0x10: legacy in-packet quaternion (developfusion/MotionFX firmware), body -> ENU, ×10000.
+        // ESKF firmware never sets it and sends attitude on SD_ATT_Measurement instead.
+        float gyroQw = Float.NaN, gyroQx = Float.NaN, gyroQy = Float.NaN, gyroQz = Float.NaN;
+        if ((mask & 0x10) != 0 && buf.remaining() >= 8) {
+            gyroQw = buf.getShort() / 10000f;
+            gyroQx = buf.getShort() / 10000f;
+            gyroQy = buf.getShort() / 10000f;
+            gyroQz = buf.getShort() / 10000f;
         }
-        
+
         if (!hasAccel) {
             android.util.Log.w(TAG, "onGyroReceived: no accel data yet");
             return null;
@@ -122,13 +130,87 @@ public class ImuCorrelator {
         
         // Convert sensor time to GPS millis
         double sensorTimeSec = sensorTimeMs / 1000.0;
-        
+
+        // Prefer the latest SD_ATT_Measurement attitude unless it is stale relative to this
+        // gyro sample; otherwise fall back to the legacy in-packet quaternion (if any)
+        float qw = gyroQw, qx = gyroQx, qy = gyroQy, qz = gyroQz;
+        if (hasAttitude && (latestAttTimeMs < 0 || !gyroHasTime
+                || Math.abs(sensorTimeMs - latestAttTimeMs) <= ATTITUDE_MAX_AGE_MS)) {
+            qw = latestQw;
+            qx = latestQx;
+            qy = latestQy;
+            qz = latestQz;
+        }
+
         // Create combined IMU data with quaternion
         return MImuData.fromSensorTimeWithQuat(sensorTimeSec, timeSync,
                 wx, wy, wz, latestAx, latestAy, latestAz, temperature,
                 qw, qx, qy, qz);
     }
-    
+
+    /**
+     * Process attitude BLE packet (SD_ATT_Measurement).
+     * Format: [mask] [time u32 if 0x80] [qw,qx,qy,qz int16 ×10000 if 0x40]
+     * The device quaternion maps body -> NWU; it is stored converted to ENU (body -> ENU),
+     * which is the frame the rest of the app expects in MImuData.
+     */
+    public void onAttitudeReceived(@NonNull byte[] value) {
+        if (value.length < 1) {
+            android.util.Log.w(TAG, "onAttitudeReceived: empty packet");
+            return;
+        }
+
+        ByteBuffer buf = ByteBuffer.wrap(value).order(ByteOrder.LITTLE_ENDIAN);
+        int mask = buf.get() & 0xFF;
+
+        long attTimeMs = -1;
+        if ((mask & 0x80) != 0) {
+            if (buf.remaining() < 4) return;
+            attTimeMs = Integer.toUnsignedLong(buf.getInt());
+        }
+
+        if ((mask & 0x40) != 0) {
+            if (buf.remaining() < 8) return;
+            final float[] enu = attitudeNwuToEnu(buf.getShort(), buf.getShort(), buf.getShort(), buf.getShort());
+            if (enu == null) return;
+            latestQw = enu[0];
+            latestQx = enu[1];
+            latestQy = enu[2];
+            latestQz = enu[3];
+            latestAttTimeMs = attTimeMs;
+            hasAttitude = true;
+        }
+    }
+
+    /**
+     * Decode a FlySight attitude quaternion (int16 × 10000, body -> NWU), normalize it,
+     * and convert it to body -> ENU: q_enu = (√½, 0, 0, √½) ⊗ q_nwu.
+     * Returns {w, x, y, z} with w >= 0, or null if the quaternion is degenerate.
+     */
+    @Nullable
+    static float[] attitudeNwuToEnu(short rawW, short rawX, short rawY, short rawZ) {
+        double w = rawW, x = rawX, y = rawY, z = rawZ;
+        final double norm = Math.sqrt(w * w + x * x + y * y + z * z);
+        if (norm < 1e-6) return null;
+        w /= norm;
+        x /= norm;
+        y /= norm;
+        z /= norm;
+
+        final double c = Math.sqrt(0.5);
+        double ew = c * (w - z);
+        double ex = c * (x - y);
+        double ey = c * (y + x);
+        double ez = c * (z + w);
+        if (ew < 0) {
+            ew = -ew;
+            ex = -ex;
+            ey = -ey;
+            ez = -ez;
+        }
+        return new float[]{(float) ew, (float) ex, (float) ey, (float) ez};
+    }
+
     /**
      * Clear stored data (e.g., on disconnect)
      */
@@ -136,5 +218,7 @@ public class ImuCorrelator {
         hasAccel = false;
         latestAx = latestAy = latestAz = 0;
         latestAccelTemp = Float.NaN;
+        hasAttitude = false;
+        latestAttTimeMs = -1;
     }
 }

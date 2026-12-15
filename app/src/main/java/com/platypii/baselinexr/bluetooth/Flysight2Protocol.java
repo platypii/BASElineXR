@@ -86,6 +86,7 @@ public class Flysight2Protocol extends BleProtocol {
     private static final UUID flysightCharacteristicGyro = UUID.fromString("0000000A-8e22-4541-9d4c-21edae82ed19");
     private static final UUID flysightCharacteristicMag = UUID.fromString("0000000B-8e22-4541-9d4c-21edae82ed19");
     private static final UUID flysightCharacteristicHum = UUID.fromString("0000000C-8e22-4541-9d4c-21edae82ed19");
+    private static final UUID flysightCharacteristicAtt = UUID.fromString("0000000D-8e22-4541-9d4c-21edae82ed19");
 
     // Flysight characteristics - Device State
     private static final UUID flysightCharacteristicMode = UUID.fromString("00000005-8e22-4541-9d4c-21edae82ed19");
@@ -139,7 +140,7 @@ public class Flysight2Protocol extends BleProtocol {
         
         // First check if this is a FlySight device by name
         // Accept "KFS" or "FlySightDev" (dev device with renamed name to avoid conflicts)
-        if (!"KFS".equals(name) && !"FlySightDev".equals(name)) {
+        if (!isFlysightName(name)) {
             return false;
         }
         
@@ -175,6 +176,11 @@ public class Flysight2Protocol extends BleProtocol {
                     pairingConnection = true;
                     return true;
                 }
+                if (!hasBondedFlysight()) {
+                    // Not bonded and not in pairing mode: the FlySight would reject the encrypted link
+                    Log.d(TAG, "Skipping FlySight " + address + " - not bonded; double-tap the button to pair");
+                    return false;
+                }
                 Log.i(TAG, "Found FlySight device! " + name + " " + address + " (status=0x" + String.format("%02X", statusByte) + ", svcUuid=" + hasServiceUuid + ")");
             } else {
                 Log.i(TAG, "Found FlySight device! " + name + " " + address + " (no mfg data, svcUuid=" + hasServiceUuid + ")");
@@ -198,8 +204,7 @@ public class Flysight2Protocol extends BleProtocol {
             final Set<BluetoothDevice> bonded = adapter.getBondedDevices();
             if (bonded == null) return true;
             for (BluetoothDevice device : bonded) {
-                final String bondedName = device.getName();
-                if ("KFS".equals(bondedName) || "FlySightDev".equals(bondedName)) {
+                if (isFlysightName(device.getName())) {
                     return true;
                 }
             }
@@ -208,6 +213,11 @@ public class Flysight2Protocol extends BleProtocol {
             Log.w(TAG, "Cannot read bonded devices", e);
             return true;
         }
+    }
+
+    /** FlySight advertising names: "KFS", or "FlySightDev" for the renamed dev unit. */
+    static boolean isFlysightName(@Nullable String name) {
+        return "KFS".equals(name) || "FlySightDev".equals(name);
     }
 
     @Override
@@ -341,7 +351,9 @@ public class Flysight2Protocol extends BleProtocol {
         boolean magOk = peripheral.setNotify(flysightService1, flysightCharacteristicMag, true);
         boolean baroOk = peripheral.setNotify(flysightService1, flysightCharacteristicBaro, true);
         boolean humOk = peripheral.setNotify(flysightService1, flysightCharacteristicHum, true);
-        Log.i(TAG, "setNotify results: gnss=" + gnssOk + " accel=" + accelOk + " gyro=" + gyroOk + " mag=" + magOk + " baro=" + baroOk + " hum=" + humOk);
+        // Attitude only streams with Enable_Fusion=1; missing on older firmware
+        boolean attOk = peripheral.setNotify(flysightService1, flysightCharacteristicAtt, true);
+        Log.i(TAG, "setNotify results: gnss=" + gnssOk + " accel=" + accelOk + " gyro=" + gyroOk + " mag=" + magOk + " baro=" + baroOk + " hum=" + humOk + " att=" + attOk);
     }
 
     @Override
@@ -395,6 +407,8 @@ public class Flysight2Protocol extends BleProtocol {
                 processBaro(value);
             } else if (uuid.equals(flysightCharacteristicHum)) {
                 processHum(value);
+            } else if (uuid.equals(flysightCharacteristicAtt)) {
+                imuCorrelator.onAttitudeReceived(value);
             } else if (uuid.equals(flysightCharacteristicControlPoint)) {
                 controlPoint.processResponse(value);
             } else if (uuid.equals(flysightCharacteristicDeviceControlPoint)) {

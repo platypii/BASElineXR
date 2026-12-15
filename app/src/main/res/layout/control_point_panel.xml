@@ -167,7 +167,7 @@
                 android:layout_width="0dp"
                 android:layout_weight="0.5"
                 android:layout_height="28dp"
-                android:text="Unpin"
+                android:text="Forget"
                 android:textSize="12sp"
                 android:background="#884444"
                 android:textColor="#FFFFFF" />
@@ -879,6 +879,80 @@
                 android:textSize="13sp" />
         </LinearLayout>
 
+        <!-- Attitude Row (sensor_id 5) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingVertical="2dp">
+
+            <TextView
+                android:layout_width="45dp"
+                android:layout_height="wrap_content"
+                android:text="Att"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/sensor_att_odr"
+                android:layout_width="50dp"
+                android:layout_height="wrap_content"
+                android:text="---"
+                android:textColor="#CCCCCC"
+                android:textSize="13sp"
+                android:fontFamily="monospace" />
+
+            <Button
+                android:id="@+id/sensor_att_div_dec"
+                android:layout_width="24dp"
+                android:layout_height="28dp"
+                android:text="−"
+                android:textSize="16sp"
+                android:background="#444444"
+                android:textColor="#FFFFFF"
+                android:padding="0dp" />
+
+            <TextView
+                android:id="@+id/sensor_att_divider"
+                android:layout_width="36dp"
+                android:layout_height="wrap_content"
+                android:text="1"
+                android:textColor="#FFFF88"
+                android:textSize="14sp"
+                android:fontFamily="monospace"
+                android:gravity="center" />
+
+            <Button
+                android:id="@+id/sensor_att_div_inc"
+                android:layout_width="24dp"
+                android:layout_height="28dp"
+                android:text="+"
+                android:textSize="16sp"
+                android:background="#444444"
+                android:textColor="#FFFFFF"
+                android:padding="0dp" />
+
+            <TextView
+                android:id="@+id/sensor_att_rate"
+                android:layout_width="45dp"
+                android:layout_height="wrap_content"
+                android:text="---"
+                android:textColor="#88FF88"
+                android:textSize="13sp"
+                android:fontFamily="monospace" />
+
+            <Button
+                android:id="@+id/sensor_att_set"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:background="@drawable/button_bg"
+                android:text="Set"
+                android:textColor="#88FF88"
+                android:textSize="13sp" />
+        </LinearLayout>
+
         <!-- Note about ODR -->
         <TextView
             android:layout_width="match_parent"
@@ -977,7 +1051,6 @@
                 android:textColor="#FFCC44"
                 android:textSize="14sp" />
         </LinearLayout>
-
         <!-- Mag Cal Row -->
         <LinearLayout
             android:layout_width="match_parent"
@@ -1007,6 +1080,7 @@
                 android:textColor="#FF8844"
                 android:textSize="14sp" />
         </LinearLayout>
+
     </LinearLayout>
 
     <!-- Response Log Section -->
