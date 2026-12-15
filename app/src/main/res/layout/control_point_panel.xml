@@ -167,7 +167,7 @@
                 android:layout_width="0dp"
                 android:layout_weight="0.5"
                 android:layout_height="28dp"
-                android:text="Unpin"
+                android:text="Forget"
                 android:textSize="12sp"
                 android:background="#884444"
                 android:textColor="#FFFFFF" />

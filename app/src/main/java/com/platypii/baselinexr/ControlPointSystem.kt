@@ -742,18 +742,21 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
     }
     
     private fun onUnpinClick() {
-        Log.i(TAG, "Unpin button clicked")
-        val prefs = Services.bluetooth?.preferences
+        Log.i(TAG, "Forget button clicked")
+        val bluetooth = Services.bluetooth
         val act = activity
-        if (prefs != null && prefs.flysightPinnedMac != null && act != null) {
-            prefs.forgetFlysightDevice(act)
-            appendLog("Device unpinned")
-            updatePinnedDeviceDisplay()
-            // Restart bluetooth to scan for any device
-            Services.bluetooth?.restart(act)
-        } else {
-            appendLog("No device pinned")
+        if (bluetooth == null || act == null) {
+            appendLog("Forget: bluetooth not available")
+            return
         }
+        // Clear GATT cache + remove Quest bond (needed after reflashing firmware with a different GATT table)
+        val removed = bluetooth.ble.forgetFlysights()
+        if (bluetooth.preferences.flysightPinnedMac != null) {
+            bluetooth.preferences.forgetFlysightDevice(act)
+        }
+        appendLog("Forgot $removed FlySight bond(s). Double-tap FlySight to re-pair")
+        updatePinnedDeviceDisplay()
+        bluetooth.restart(act)
     }
     
     private fun updateShowRawButton() {

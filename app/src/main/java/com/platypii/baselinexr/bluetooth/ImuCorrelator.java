@@ -16,7 +16,8 @@ import java.nio.ByteOrder;
  * We store the latest accel data and combine with gyro when it arrives
  * to produce a unified MImuData. No timestamp correlation - just use latest values.
  * The latest attitude (SD_ATT_Measurement, converted NWU -> ENU) is attached
- * to each IMU sample when it is recent enough.
+ * to each IMU sample when it is recent enough. Firmware without that characteristic
+ * (developfusion) still sends an ENU quaternion inside the gyro packet, used as a fallback.
  */
 public class ImuCorrelator {
     private static final String TAG = "ImuCorrelator";
@@ -109,7 +110,15 @@ public class ImuCorrelator {
         if ((mask & 0x20) != 0) {
             gyroTemp = buf.getShort() / 100f;  // 0.01°C -> °C
         }
-        // Bit 0x10 is reserved: attitude now arrives on SD_ATT_Measurement
+        // Bit 0x10: legacy in-packet quaternion (developfusion/MotionFX firmware), body -> ENU, ×10000.
+        // ESKF firmware never sets it and sends attitude on SD_ATT_Measurement instead.
+        float gyroQw = Float.NaN, gyroQx = Float.NaN, gyroQy = Float.NaN, gyroQz = Float.NaN;
+        if ((mask & 0x10) != 0 && buf.remaining() >= 8) {
+            gyroQw = buf.getShort() / 10000f;
+            gyroQx = buf.getShort() / 10000f;
+            gyroQy = buf.getShort() / 10000f;
+            gyroQz = buf.getShort() / 10000f;
+        }
 
         if (!hasAccel) {
             android.util.Log.w(TAG, "onGyroReceived: no accel data yet");
@@ -122,8 +131,9 @@ public class ImuCorrelator {
         // Convert sensor time to GPS millis
         double sensorTimeSec = sensorTimeMs / 1000.0;
 
-        // Attach latest attitude, unless it is stale relative to this gyro sample
-        float qw = Float.NaN, qx = Float.NaN, qy = Float.NaN, qz = Float.NaN;
+        // Prefer the latest SD_ATT_Measurement attitude unless it is stale relative to this
+        // gyro sample; otherwise fall back to the legacy in-packet quaternion (if any)
+        float qw = gyroQw, qx = gyroQx, qy = gyroQy, qz = gyroQz;
         if (hasAttitude && (latestAttTimeMs < 0 || !gyroHasTime
                 || Math.abs(sensorTimeMs - latestAttTimeMs) <= ATTITUDE_MAX_AGE_MS)) {
             qw = latestQw;

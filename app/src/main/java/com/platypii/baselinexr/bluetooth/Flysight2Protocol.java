@@ -140,7 +140,7 @@ public class Flysight2Protocol extends BleProtocol {
         
         // First check if this is a FlySight device by name
         // Accept "KFS" or "FlySightDev" (dev device with renamed name to avoid conflicts)
-        if (!"KFS".equals(name) && !"FlySightDev".equals(name)) {
+        if (!isFlysightName(name)) {
             return false;
         }
         
@@ -176,6 +176,11 @@ public class Flysight2Protocol extends BleProtocol {
                     pairingConnection = true;
                     return true;
                 }
+                if (!hasBondedFlysight()) {
+                    // Not bonded and not in pairing mode: the FlySight would reject the encrypted link
+                    Log.d(TAG, "Skipping FlySight " + address + " - not bonded; double-tap the button to pair");
+                    return false;
+                }
                 Log.i(TAG, "Found FlySight device! " + name + " " + address + " (status=0x" + String.format("%02X", statusByte) + ", svcUuid=" + hasServiceUuid + ")");
             } else {
                 Log.i(TAG, "Found FlySight device! " + name + " " + address + " (no mfg data, svcUuid=" + hasServiceUuid + ")");
@@ -199,8 +204,7 @@ public class Flysight2Protocol extends BleProtocol {
             final Set<BluetoothDevice> bonded = adapter.getBondedDevices();
             if (bonded == null) return true;
             for (BluetoothDevice device : bonded) {
-                final String bondedName = device.getName();
-                if ("KFS".equals(bondedName) || "FlySightDev".equals(bondedName)) {
+                if (isFlysightName(device.getName())) {
                     return true;
                 }
             }
@@ -209,6 +213,11 @@ public class Flysight2Protocol extends BleProtocol {
             Log.w(TAG, "Cannot read bonded devices", e);
             return true;
         }
+    }
+
+    /** FlySight advertising names: "KFS", or "FlySightDev" for the renamed dev unit. */
+    static boolean isFlysightName(@Nullable String name) {
+        return "KFS".equals(name) || "FlySightDev".equals(name);
     }
 
     @Override
