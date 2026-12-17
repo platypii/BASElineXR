@@ -134,8 +134,9 @@ public class ImuCorrelator {
         // Prefer the latest SD_ATT_Measurement attitude unless it is stale relative to this
         // gyro sample; otherwise fall back to the legacy in-packet quaternion (if any)
         float qw = gyroQw, qx = gyroQx, qy = gyroQy, qz = gyroQz;
-        if (hasAttitude && (latestAttTimeMs < 0 || !gyroHasTime
-                || Math.abs(sensorTimeMs - latestAttTimeMs) <= ATTITUDE_MAX_AGE_MS)) {
+        final boolean useEskfAttitude = hasAttitude && (latestAttTimeMs < 0 || !gyroHasTime
+                || Math.abs(sensorTimeMs - latestAttTimeMs) <= ATTITUDE_MAX_AGE_MS);
+        if (useEskfAttitude) {
             qw = latestQw;
             qx = latestQx;
             qy = latestQy;
@@ -145,7 +146,7 @@ public class ImuCorrelator {
         // Create combined IMU data with quaternion
         return MImuData.fromSensorTimeWithQuat(sensorTimeSec, timeSync,
                 wx, wy, wz, latestAx, latestAy, latestAz, temperature,
-                qw, qx, qy, qz);
+                qw, qx, qy, qz, useEskfAttitude);
     }
 
     /**

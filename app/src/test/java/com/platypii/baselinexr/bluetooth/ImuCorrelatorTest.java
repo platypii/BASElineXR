@@ -2,7 +2,10 @@ package com.platypii.baselinexr.bluetooth;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
+import com.meta.spatial.core.Quaternion;
+import com.platypii.baselinexr.sensor.SensorMath;
 import org.junit.Test;
 
 public class ImuCorrelatorTest {
@@ -52,6 +55,91 @@ public class ImuCorrelatorTest {
     @Test
     public void degenerateQuaternionIsRejected() {
         assertNull(ImuCorrelator.attitudeNwuToEnu((short) 0, (short) 0, (short) 0, (short) 0));
+    }
+
+    private static Quaternion halfTurnX(Quaternion q) {
+        return new Quaternion(q.getW(), q.getX(), -q.getY(), -q.getZ());
+    }
+
+    /**
+     * Bench-test model of the ESKF Meta-frame attitude: half-turn-about-X basis and a +90° nav yaw
+     * relative to Quest tracking (seen as a steady +85° readout with matching motions).
+     */
+    @Test
+    public void eskfRearMountStaysZeroForSeparatePitchYawAndRoll() {
+        final float c = (float) Math.sqrt(0.5);
+        final float w = (float) Math.cos(Math.PI / 12);
+        final float s = (float) Math.sin(Math.PI / 12);
+        final Quaternion metaToEnu = new Quaternion(c, c, 0f, 0f);
+        final Quaternion navYaw = new Quaternion(c, 0f, c, 0f);
+        final Quaternion northFacingHead = new Quaternion(0f, 0f, 1f, 0f);
+        final Quaternion[] headMotions = {
+                new Quaternion(1f, 0f, 0f, 0f), // level, facing North
+                new Quaternion(w, s, 0f, 0f),   // pitch only
+                new Quaternion(w, 0f, s, 0f),   // yaw only
+                new Quaternion(w, 0f, 0f, s)    // roll only
+        };
+        for (Quaternion motion : headMotions) {
+            final Quaternion head = motion.times(northFacingHead);
+            final Quaternion measuredMeta = halfTurnX(navYaw.times(head.times(SensorMath.INSTANCE.getNominalRearMount())));
+            final Quaternion enu = metaToEnu.times(measuredMeta);
+            final Quaternion body = SensorMath.INSTANCE.enuAttitudeToTracking(enu, 0f, true);
+            final SensorMath.MountAngles angles = SensorMath.INSTANCE.rearMountOffset(body, head);
+            assertEquals(0.0, angles.getYaw(), 1e-2);
+            assertEquals(0.0, angles.getPitch(), 1e-2);
+            assertEquals(0.0, angles.getRoll(), 1e-2);
+
+            final Quaternion motionFx = SensorMath.INSTANCE.enuAttitudeToTracking(enu, 0f, false);
+            assertEquals(1f, Math.abs(motionFx.dot(measuredMeta)), EPS);
+        }
+    }
+
+    @Test
+    public void bodyLocalYawTrimWouldSwapPitchAndRoll() {
+        // Regression for the bench report: a -90° trim on the sensor side turns head pitch into roll.
+        final float c = (float) Math.sqrt(0.5);
+        final float w = (float) Math.cos(Math.PI / 12);
+        final float s = (float) Math.sin(Math.PI / 12);
+        final Quaternion metaToEnu = new Quaternion(c, c, 0f, 0f);
+        final Quaternion navYaw = new Quaternion(c, 0f, c, 0f);
+        final Quaternion trim = new Quaternion(c, 0f, -c, 0f);
+        final Quaternion head = new Quaternion(w, s, 0f, 0f).times(new Quaternion(0f, 0f, 1f, 0f));
+        final Quaternion measuredMeta = halfTurnX(navYaw.times(head.times(SensorMath.INSTANCE.getNominalRearMount())));
+        final Quaternion worldTrimmed = SensorMath.INSTANCE.enuAttitudeToTracking(metaToEnu.times(measuredMeta), 0f, true);
+        final Quaternion localTrimmed = trim.inverse().times(worldTrimmed).times(trim);
+        final SensorMath.MountAngles angles = SensorMath.INSTANCE.rearMountOffset(localTrimmed, head);
+        assertTrue(Math.abs(angles.getPitch()) + Math.abs(angles.getRoll()) > 10.0);
+    }
+
+    @Test
+    public void savedMountZeroesResidualForTiltedMountThroughHeadMotion() {
+        final float w = (float) Math.cos(Math.PI / 12);
+        final float s = (float) Math.sin(Math.PI / 12);
+        final double half = Math.toRadians(20) / 2;
+        // Sensor sits higher on the helmet: +20° pitch about head X, relative to the nominal rear mount.
+        final Quaternion tilt = new Quaternion((float) Math.cos(half), (float) Math.sin(half), 0f, 0f);
+        final Quaternion northFacingHead = new Quaternion(0f, 0f, 1f, 0f);
+        final Quaternion body0 = northFacingHead.times(tilt).times(SensorMath.INSTANCE.getNominalRearMount());
+
+        final Quaternion measured = SensorMath.INSTANCE.rearMountRotation(body0, northFacingHead);
+        final SensorMath.MountAngles saved = SensorMath.INSTANCE.mountAngles(measured);
+        assertEquals(0.0, saved.getYaw(), 1e-2);
+        assertEquals(20.0, Math.abs(saved.getPitch()), 1e-2);
+        assertEquals(0.0, saved.getRoll(), 1e-2);
+
+        final Quaternion[] headMotions = {
+                new Quaternion(w, s, 0f, 0f),
+                new Quaternion(w, 0f, s, 0f),
+                new Quaternion(w, 0f, 0f, s)
+        };
+        for (Quaternion motion : headMotions) {
+            final Quaternion head = motion.times(northFacingHead);
+            final Quaternion body = head.times(tilt).times(SensorMath.INSTANCE.getNominalRearMount());
+            final SensorMath.MountAngles residual = SensorMath.INSTANCE.rearMountOffset(body, head, measured);
+            assertEquals(0.0, residual.getYaw(), 1e-2);
+            assertEquals(0.0, residual.getPitch(), 1e-2);
+            assertEquals(0.0, residual.getRoll(), 1e-2);
+        }
     }
 
     private static double[] rotate(float[] q, double vx, double vy, double vz) {

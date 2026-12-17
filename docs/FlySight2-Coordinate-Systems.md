@@ -4,9 +4,9 @@ This document describes the coordinate systems used by the FlySight 2 sensor fus
 
 ## ENU World Frame
 
-The FlySight 2 streams attitude on the `SD_ATT_Measurement` BLE characteristic (`0000000D-...`, see [ble.md](../ble.md)) as a body → **NWU (North-West-Up)** quaternion from the on-device ESKF. `ImuCorrelator` converts it on receipt to body → **ENU (East-North-Up)** with `q_enu = (√½, 0, 0, √½) ⊗ q_nwu`, so every `MImuData` quaternion in the app is ENU. At identity `(1, 0, 0, 0)`, the device is flat with its front edge pointing North.
+`developfusion` sends a body → **ENU (East-North-Up)** MotionFX quaternion in the gyro packet. `developESKF` sends body → **NWU (North-West-Up)** on `SD_ATT_Measurement` (`0000000D-...`, see [ble.md](../ble.md)). `ImuCorrelator` converts the latter once with `q_enu = (√½, 0, 0, √½) ⊗ q_nwu`, so both sources reach the renderer in ENU. At ENU identity `(1, 0, 0, 0)`, the device is flat with its front edge pointing North.
 
-Heading is relative (arbitrary yaw, slow drift) until the ESKF aligns it from GNSS, at which point yaw steps once to true heading. No magnetometer is used.
+With ESKF, heading is relative (arbitrary yaw, slow drift) until it aligns from GNSS, at which point yaw steps once to true heading. The ESKF does not use a magnetometer.
 
 - **+X** → East
 - **+Y** → North  
@@ -85,16 +85,15 @@ val rotZ = atan2(siny, cosy)
 
 When mounted on a pilot (typical wingsuit configuration):
 
-- Device is rotated **-90° about the X axis** from identity
+- For a north-facing wearer, the device attitude in ENU is **+90° about X** from flat identity
 - In mounted position:
   - **+X** → East (unchanged)
   - **+Y** → Up (pilot's head direction)
   - **+Z** → South (pilot faces -Z = North)
 
-The quaternion from sensor fusion represents the **absolute ENU orientation**, not pilot-relative. To get pilot-centric values (heading, pitch, roll of the pilot), you would need to:
-
-1. Pre-multiply by the inverse mount rotation, OR
-2. Transform the Euler angles after extraction
+The quaternion from sensor fusion represents the sensor's navigation-frame
+orientation, not the headset's. To predict headset orientation from it,
+post-multiply the sensor attitude by the headset-to-sensor mounting rotation.
 
 For the Raw Sensor Data panel, we display **raw ENU Euler angles** without mount compensation, which is useful for:
 - Verifying sensor fusion is working correctly
@@ -102,6 +101,37 @@ For the Raw Sensor Data panel, we display **raw ENU Euler angles** without mount
 - Understanding the raw sensor output
 
 Flight displays (HUD, AHRS) should apply mount rotation for pilot-intuitive values.
+
+## Rear Mount Offset Readout
+
+The FlySight Control Point **Show** toggle displays yaw, pitch and roll in
+degrees, relative to a nominal rear mount: sensor +X to the wearer's right,
++Y up and +Z backward. The Quest head pose uses +Z forward and +X toward the
+wearer's left, so the nominal sensor-to-head rotation is 180° about Y.
+
+The readout uses the physical attitude, not the mesh correction. It reports
+head-local Euler angles in Y-X-Z order. The current manual world yaw still
+aligns the geographic and Quest tracking frames, so an incorrect world yaw can
+look like a mount error. Hold still between poses: the latest received attitude
+and current headset pose are not time-synchronized. This is a diagnostic,
+not a saved calibration or a GNSS alignment indicator.
+
+On `device-ESKF`, the diagnostic applies a half-turn-about-X change of basis to
+the ESKF pose before manual world yaw to address opposite yaw and roll observed
+on the headset. It then applies a −90° yaw about world Up (pre-multiplied) to
+remove a steady ~+85° heading readout. The yaw correction must be on the world side:
+the same rotation on the sensor side rotated the body axes and swapped pitch and roll.
+This does not change BLE decoding or the MotionFX rendering path.
+
+### Saving the mount
+
+**Save Mount** (below the readout) stores the current measured offset as a
+head-local quaternion in `BASElineXRPrefs` (`MountCalibration`). All three axes are
+saved, so set the world heading correctly (±5° buttons, compass needle on North)
+before saving; any heading error at that moment is saved as mount yaw. After a
+save, the readout shows the residual against the saved mount and should stay near
+zero. The saved mount also orients the head-anchored sensor vectors. **Reset**
+restores the default: sensor square in the headset strap.
 
 ## Quick Reference
 

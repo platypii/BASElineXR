@@ -1,5 +1,6 @@
 package com.platypii.baselinexr.sensor
 
+import android.os.SystemClock
 import android.util.Log
 import com.meta.spatial.core.Entity
 import com.meta.spatial.core.Pose
@@ -18,6 +19,7 @@ import com.platypii.baselinexr.measurements.MImuData
 import com.platypii.baselinexr.measurements.MMagData
 import com.platypii.baselinexr.util.HeadPoseUtil
 import com.platypii.baselinexr.util.PubSub
+import kotlin.math.sqrt
 
 /**
  * Raw Sensor Visualization System
@@ -25,13 +27,13 @@ import com.platypii.baselinexr.util.PubSub
  * Displays FlySight 2 sensor data in two side-by-side systems:
  *
  * System A — Device-centric (FlySight fusion quaternion, ENU body → ENU world → Meta):
- *   - Device model oriented by fusion quaternion (empirical model correction baked in)
+ *   - Device model oriented by fusion attitude and a separate model-to-sensor rotation
  *   - Accel arrow: chip = ENU body frame, no remap
  *   - Mag arrow:   chip bottom of PCB, negate X and Z to get ENU body
  *
  * System B — Head-centric (Quest headset pose + mounting offset):
  *   - Head model driven by headPose.q directly (already in Meta space)
- *   - Mounting offset: Quaternion(0,1,0,0) = 180° around Meta Y (device on back of helmet)
+ *   - Nominal rear mount flips headset X and Z and keeps Y up
  *   - Accel arrow: chip = sensor body frame in mounted orientation, no remap
  *   - Mag arrow:   negate X and Z (chip East,Up,South → sensor body West,Up,North)
  *
@@ -58,6 +60,7 @@ class RawSensorVisualizationSystem : SystemBase() {
         
         // Head model offset from device model (meters)
         private const val HEAD_OFFSET_X = 0.4f   // to the right of device
+        private const val READOUT_MAX_AGE_MS = 1500L
     }
 
     private var initialized = false
@@ -70,14 +73,21 @@ class RawSensorVisualizationSystem : SystemBase() {
     private var headAccelArrowEntity: Entity? = null
     private var headMagArrowEntity: Entity? = null
     
-    // Mounting offset: sensor body frame → headset frame
-    // Device on back of helmet = 180° around Meta Y (Up): flips X (East→West) and Z (South→North)
-    // See docs/Coordinate-Systems.md § Rendering Strategy, System B
-    private val mountingOffset = Quaternion(0f, 1f, 0f, 0f)
+    // The mesh's +Y is the sensor's -Z and its +Z is the sensor's +Y.
+    private val modelToSensor = Quaternion(w = sqrt(0.5f), x = -sqrt(0.5f))
     
     // Latest sensor data
-    private var latestImu: MImuData? = null
+    private data class ReceivedImu(val imu: MImuData, val receivedAtMs: Long)
+    @Volatile private var latestImu: ReceivedImu? = null
     private var latestMag: MMagData? = null
+
+    /** Offset shown in the panel: measured mount relative to the saved mount. */
+    @Volatile var mountOffset: SensorMath.MountAngles? = null
+        private set
+
+    /** Measured mount relative to the nominal rear mount; this is what Save stores. */
+    @Volatile var measuredMountRotation: Quaternion? = null
+        private set
     
     // Sensor subscribers
     private var imuSubscriber: PubSub.Subscriber<MImuData>? = null
@@ -94,6 +104,8 @@ class RawSensorVisualizationSystem : SystemBase() {
         if (HudOptions.showRawSensor && initialized) {
             updateVisualization()
         } else if (initialized) {
+            mountOffset = null
+            measuredMountRotation = null
             // Hide when disabled
             deviceEntity?.setComponent(Visible(false))
             accelArrowEntity?.setComponent(Visible(false))
@@ -166,7 +178,7 @@ class RawSensorVisualizationSystem : SystemBase() {
     private fun subscribeToSensors() {
         // Subscribe to IMU updates
         imuSubscriber = PubSub.Subscriber { imu ->
-            latestImu = imu
+            latestImu = ReceivedImu(imu, SystemClock.elapsedRealtime())
         }
         Services.sensor?.imuUpdates?.subscribe(imuSubscriber!!)
         
@@ -180,11 +192,14 @@ class RawSensorVisualizationSystem : SystemBase() {
     }
 
     private fun updateVisualization() {
-        val imu = latestImu
-        if (imu == null || !imu.hasQuaternion()) {
+        val received = latestImu
+        if (received == null || !received.imu.hasQuaternion()) {
+            mountOffset = null
+            measuredMountRotation = null
             // No quaternion data available
             return
         }
+        val imu = received.imu
         
         // Get head position and place visualization in front of user
         val headPose = HeadPoseUtil.getHeadPose(systemManager)
@@ -194,32 +209,36 @@ class RawSensorVisualizationSystem : SystemBase() {
             vizPosition = Vector3(0f, 1.0f, VIZ_FORWARD)
         }
         
-        // Get raw fusion quaternion from IMU (NWU frame)
-        // Cycle axes: X=Y, Y=Z, Z=X
-        // val rawQuat = Quaternion(-imu.qx, imu.qz, imu.qy, imu.qw)
-        
-        // Get raw fusion quaternion from IMU
-        // Original empirical mapping that works with sensor_device.glb
-        val rawQuat = Quaternion(-imu.qx, imu.qz, imu.qy, imu.qw)
-        
-        // Apply BASElineXR heading adjustment
-        val yawAdjustQuat = SensorMath.yawQuaternion(Adjustments.yawAdjustment)
-        val adjustedQuat = SensorMath.multiplyQuaternions(yawAdjustQuat, rawQuat)
+        val bodyToEnu = Quaternion(w = imu.qw, x = imu.qx, y = imu.qy, z = imu.qz)
+        val bodyToTracking = SensorMath.enuAttitudeToTracking(
+            bodyToEnu, Adjustments.yawAdjustment, imu.hasEskfAttitude
+        )
+
+        val savedMount = MountCalibration.mountOffset
+        if (headPose != null && headPose != Pose() &&
+            SystemClock.elapsedRealtime() - received.receivedAtMs <= READOUT_MAX_AGE_MS
+        ) {
+            measuredMountRotation = SensorMath.rearMountRotation(bodyToTracking, headPose.q)
+            mountOffset = SensorMath.rearMountOffset(bodyToTracking, headPose.q, savedMount)
+        } else {
+            measuredMountRotation = null
+            mountOffset = null
+        }
         
         // Update device model
         deviceEntity?.setComponents(listOf(
-            Transform(Pose(vizPosition, adjustedQuat)),
+            Transform(Pose(vizPosition, bodyToTracking * modelToSensor)),
             Scale(Vector3(DEVICE_SCALE)),
             Visible(true)
         ))
         
         // Update acceleration vector
-        updateAccelArrow(imu)//, adjustedQuat)
+        updateAccelArrow(imu, bodyToTracking)
         
         // Update magnetometer vector
         val mag = latestMag
         if (mag != null) {
-            updateMagArrow(mag, imu)
+            updateMagArrow(mag, bodyToTracking)
         } else {
             magArrowEntity?.setComponent(Visible(false))
         }
@@ -236,10 +255,10 @@ class RawSensorVisualizationSystem : SystemBase() {
             ))
             
             // Headset-anchored sensor vectors (ground truth — no fusion)
-            // Rotate raw sensor data by: headPose.q * mountingOffset
+            // Rotate raw sensor data by the headset pose and nominal rear mount.
             // This transforms sensor-frame vectors into Meta world space
             // using the headset's tracking instead of FlySight's AHRS
-            val sensorToWorld = SensorMath.multiplyQuaternions(headPose.q, mountingOffset)
+            val sensorToWorld = headPose.q * savedMount * SensorMath.nominalRearMount
             
             // Head-anchored accel: chip = sensor body frame in mounted orientation—no remap
             val accelVec = Vector3(imu.accelX, imu.accelY, imu.accelZ)
@@ -291,36 +310,12 @@ class RawSensorVisualizationSystem : SystemBase() {
         }
     }
     
-    private fun updateAccelArrow(imu: MImuData) {
-        // All math is inline — no SDK quaternion wrapper used for calculations.
-        // Accel chip: X=East, Y=North, Z=Up (ENU body frame). accelZ ≈ 1g when flat.
+    private fun updateAccelArrow(imu: MImuData, bodyToTracking: Quaternion) {
         val ax = imu.accelX
         val ay = imu.accelY
         val az = imu.accelZ
 
-        // Rotate ENU body → ENU world: v' = q * v * q^-1
-        // Using raw floats directly to avoid any SDK Quaternion constructor ambiguity.
-        val qx = imu.qx; val qy = imu.qy; val qz = imu.qz; val qw = imu.qw
-        val tx = 2f * (qy * az - qz * ay)
-        val ty = 2f * (qz * ax - qx * az)
-        val tz = 2f * (qx * ay - qy * ax)
-        val wx = ax + qw * tx + qy * tz - qz * ty  // East in ENU world
-        val wy = ay + qw * ty + qz * tx - qx * tz  // North in ENU world
-        val wz = az + qw * tz + qx * ty - qy * tx  // Up in ENU world
-
-        // ENU world → Meta world: (E, N, U) → (E, U, -N)
-        // Meta: X=East, Y=Up, Z=South
-        var mx = wx
-        var my = wz
-        var mz = -wy
-
-        // Apply yaw adjustment (rotation around Meta Y=Up axis)
-        val yaw = Adjustments.yawAdjustment
-        val cosY = kotlin.math.cos(yaw.toDouble()).toFloat()
-        val sinY = kotlin.math.sin(yaw.toDouble()).toFloat()
-        val mx2 = mx * cosY + mz * sinY
-        val mz2 = -mx * sinY + mz * cosY
-        mx = mx2; mz = mz2
+        val (mx, my, mz) = bodyToTracking * Vector3(ax, ay, az)
 
         // Normalize
         val mag = kotlin.math.sqrt((mx * mx + my * my + mz * mz).toDouble()).toFloat()
@@ -359,22 +354,12 @@ class RawSensorVisualizationSystem : SystemBase() {
         ))
     }
     
-    private fun updateMagArrow(mag: MMagData, imu: MImuData) {
+    private fun updateMagArrow(mag: MMagData, bodyToTracking: Quaternion) {
         // Mag chip is on bottom of PCB: X and Z negated vs accel chip
         // chip (X=West, Y=North, Z=Down) → ENU body (X=East, Y=North, Z=Up): negate X and Z
         val enuBodyMag = Vector3(-mag.magX, mag.magY, -mag.magZ)
 
-        // Rotate ENU body → ENU world using empirical quaternion (same as device model)
-        // Raw (uncalibrated) mag: the FlySight no longer provides a hard-iron calibration
-        val empiricalQuat = Quaternion(-imu.qx, imu.qz, imu.qy, imu.qw)
-        val enuMag = SensorMath.rotateVectorByQuaternion(enuBodyMag, empiricalQuat)
-
-        // Step 4: ENU world → Meta Spatial world: (E, N, U) → (E, U, -N)
-        val metaMag = Vector3(enuMag.x, enuMag.z, -enuMag.y)
-
-        // Step 5: Apply heading adjustment
-        val yawQuat = SensorMath.yawQuaternion(Adjustments.yawAdjustment)
-        val worldMag = SensorMath.rotateVectorByQuaternion(metaMag, yawQuat)
+        val worldMag = bodyToTracking * enuBodyMag
 
         val direction = SensorMath.normalize(worldMag)
         val arrowRotation = SensorMath.arrowRotationFromDirection(direction)

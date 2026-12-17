@@ -1,6 +1,8 @@
 package com.platypii.baselinexr
 
+import android.os.SystemClock
 import android.util.Log
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
@@ -12,6 +14,9 @@ import com.meta.spatial.toolkit.Visible
 import com.platypii.baselinexr.bluetooth.Flysight2ControlPoint
 import com.platypii.baselinexr.events.BluetoothEvent
 import com.platypii.baselinexr.events.FlysightModeEvent
+import com.platypii.baselinexr.sensor.MountCalibration
+import com.platypii.baselinexr.sensor.SensorMath
+import java.util.Locale
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
@@ -40,6 +45,12 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
     private var setSleepButton: Button? = null
     private var setActiveButton: Button? = null
     private var showRawButton: Button? = null
+    private var relativeQuaternion: TextView? = null
+    private var mountCalibrationRow: View? = null
+    private var savedMountText: TextView? = null
+    private var saveMountButton: Button? = null
+    private var resetMountButton: Button? = null
+    private var lastRelativeReadoutMs = 0L
     private var setDividersButton: Button? = null
     private var getDividersButton: Button? = null
     private var getFwButton: Button? = null
@@ -93,6 +104,7 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
         if (initialized) {
             grabbablePanel?.setupInteraction()
             grabbablePanel?.updatePosition()
+            if (HudOptions.showControlPoint) updateRelativeReadout()
         }
     }
     
@@ -142,6 +154,11 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
         setSleepButton: Button?,
         setActiveButton: Button?,
         showRawButton: Button?,
+        relativeQuaternion: TextView?,
+        mountCalibrationRow: View?,
+        savedMountText: TextView?,
+        saveMountButton: Button?,
+        resetMountButton: Button?,
         setDividersButton: Button?,
         getDividersButton: Button?,
         getFwButton: Button?,
@@ -178,6 +195,11 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
         this.setSleepButton = setSleepButton
         this.setActiveButton = setActiveButton
         this.showRawButton = showRawButton
+        this.relativeQuaternion = relativeQuaternion
+        this.mountCalibrationRow = mountCalibrationRow
+        this.savedMountText = savedMountText
+        this.saveMountButton = saveMountButton
+        this.resetMountButton = resetMountButton
         this.setDividersButton = setDividersButton
         this.getDividersButton = getDividersButton
         this.getFwButton = getFwButton
@@ -220,6 +242,8 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
         setSleepButton?.setOnClickListener { onSetSleepClick() }
         setActiveButton?.setOnClickListener { onSetActiveClick() }
         showRawButton?.setOnClickListener { onShowRawClick() }
+        saveMountButton?.setOnClickListener { onSaveMountClick() }
+        resetMountButton?.setOnClickListener { onResetMountClick() }
         unpinButton?.setOnClickListener { onUnpinClick() }
         setDividersButton?.setOnClickListener { onSetDividersClick() }
         getDividersButton?.setOnClickListener { onGetDividersClick() }
@@ -244,6 +268,7 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
         updateConnectionStatus()
         updatePinnedDeviceDisplay()
         updateShowRawButton()
+        updateSavedMountText()
     }
 
     private fun setupGnssControls() {
@@ -768,6 +793,62 @@ class ControlPointSystem : SystemBase(), Flysight2ControlPoint.ControlPointListe
                 button.text = "Show"
                 button.setBackgroundColor(0xFF664488.toInt())
             }
+        }
+
+    }
+
+    private fun updateRelativeReadout() {
+        val view = relativeQuaternion ?: return
+        val act = activity ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastRelativeReadoutMs < 200L) return
+        lastRelativeReadoutMs = now
+
+        val angles = act.rawSensorVisualizationSystem?.mountOffset
+        val residual = !MountCalibration.isDefault
+        act.runOnUiThread {
+            if (relativeQuaternion !== view) return@runOnUiThread
+            view.visibility = if (HudOptions.showRawSensor) View.VISIBLE else View.GONE
+            mountCalibrationRow?.visibility = view.visibility
+            if (HudOptions.showRawSensor) {
+                val text = if (angles == null) {
+                    act.getString(R.string.relative_quaternion_unavailable)
+                } else {
+                    val format = if (residual) R.string.relative_quaternion_residual_value else R.string.relative_quaternion_value
+                    act.getString(format, angles.yaw, angles.pitch, angles.roll)
+                }
+                if (view.text.toString() != text) view.text = text
+            }
+        }
+    }
+
+    private fun onSaveMountClick() {
+        val act = activity ?: return
+        val measured = act.rawSensorVisualizationSystem?.measuredMountRotation
+        if (measured == null) {
+            appendLog("Save mount: no fresh attitude and headset pose")
+            return
+        }
+        MountCalibration.save(act, measured)
+        val a = SensorMath.mountAngles(MountCalibration.mountOffset)
+        appendLog(String.format(Locale.US, "Saved mount: Y %+.1f° P %+.1f° R %+.1f°", a.yaw, a.pitch, a.roll))
+        updateSavedMountText()
+    }
+
+    private fun onResetMountClick() {
+        val act = activity ?: return
+        MountCalibration.reset(act)
+        appendLog("Mount reset to default rear mount")
+        updateSavedMountText()
+    }
+
+    private fun updateSavedMountText() {
+        val view = savedMountText ?: return
+        view.text = if (MountCalibration.isDefault) {
+            view.context.getString(R.string.saved_mount_default)
+        } else {
+            val a = SensorMath.mountAngles(MountCalibration.mountOffset)
+            view.context.getString(R.string.saved_mount_value, a.yaw, a.pitch, a.roll)
         }
     }
     

@@ -2,8 +2,12 @@ package com.platypii.baselinexr.sensor
 
 import com.meta.spatial.core.Quaternion
 import com.meta.spatial.core.Vector3
+import kotlin.math.abs
+import kotlin.math.asin
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Clean math utility for converting FlySight 2 sensor data to Meta world frame.
@@ -128,6 +132,76 @@ object SensorMath {
      */
     fun inverseQuaternion(q: Quaternion): Quaternion {
         return Quaternion(-q.x, -q.y, -q.z, q.w)
+    }
+
+    fun relativeRotation(sourceToWorld: Quaternion, targetToWorld: Quaternion): Quaternion? {
+        val q = targetToWorld.conjugate() * sourceToWorld
+        val norm = sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w)
+        if (!norm.isFinite() || norm <= 0f) return null
+
+        // Choose the sign by the largest component to avoid flips around a 180-degree mount.
+        val largest = listOf(q.w, q.x, q.y, q.z).maxBy { abs(it) }
+        val scale = if (largest < 0f) -norm else norm
+        return Quaternion(w = q.w / scale, x = q.x / scale, y = q.y / scale, z = q.z / scale)
+    }
+
+    private val enuToMeta = Quaternion(w = sqrt(0.5f), x = -sqrt(0.5f))
+    val nominalRearMount: Quaternion
+        get() = Quaternion(w = 0f, y = 1f)
+
+    // Bench test: ESKF heading read ~+90° while motions matched. The offset is in the
+    // navigation (world) frame, so it is pre-multiplied; a body-local trim swaps pitch and roll.
+    private val eskfWorldYawTrim = Quaternion(w = sqrt(0.5f), y = -sqrt(0.5f))
+
+    fun enuAttitudeToTracking(bodyToEnu: Quaternion, worldYaw: Float, hasEskfAttitude: Boolean): Quaternion {
+        val halfYaw = worldYaw / 2f
+        val metaToTracking = Quaternion(w = cos(halfYaw), y = sin(halfYaw))
+        val bodyToMeta = enuToMeta * bodyToEnu
+        // Bench test: conjugate ESKF attitude by a half turn about X, preserving neutral and pitch.
+        val corrected = if (hasEskfAttitude) {
+            eskfWorldYawTrim *
+                Quaternion(w = bodyToMeta.w, x = bodyToMeta.x, y = -bodyToMeta.y, z = -bodyToMeta.z)
+        } else {
+            bodyToMeta
+        }
+        return metaToTracking * corrected
+    }
+
+    data class MountAngles(val yaw: Double, val pitch: Double, val roll: Double)
+
+    /** Head-local rotation from the nominal rear mount to the measured one: body = head * offset * nominal. */
+    fun rearMountRotation(bodyToTracking: Quaternion, headToTracking: Quaternion): Quaternion? =
+        relativeRotation(bodyToTracking * nominalRearMount.conjugate(), headToTracking)
+
+    /** Measured offset remaining after a saved mount rotation (identity = nominal rear mount). */
+    @JvmOverloads
+    fun rearMountOffset(
+        bodyToTracking: Quaternion,
+        headToTracking: Quaternion,
+        savedMount: Quaternion = Quaternion(w = 1f)
+    ): MountAngles? {
+        val q = relativeRotation(
+            bodyToTracking * nominalRearMount.conjugate() * savedMount.conjugate(), headToTracking
+        ) ?: return null
+        return mountAngles(q)
+    }
+
+    /** Head-local Y-X-Z Euler angles in degrees. */
+    fun mountAngles(q: Quaternion): MountAngles {
+        val w = q.w
+        val x = q.x
+        val y = q.y
+        val z = q.z
+        val sinPitch = (2f * (w * x - y * z)).coerceIn(-1f, 1f)
+        val pitch = asin(sinPitch.toDouble())
+        val singular = abs(sinPitch) >= 0.999999f
+        val yaw = if (singular) {
+            atan2(2f * (w * y - x * z), 1f - 2f * (y * y + z * z))
+        } else {
+            atan2(2f * (w * y + x * z), 1f - 2f * (x * x + y * y))
+        }
+        val roll = if (singular) 0f else atan2(2f * (w * z + x * y), 1f - 2f * (x * x + z * z))
+        return MountAngles(Math.toDegrees(yaw.toDouble()), Math.toDegrees(pitch), Math.toDegrees(roll.toDouble()))
     }
     
     /**

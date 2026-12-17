@@ -344,6 +344,55 @@
                 android:textColor="#FFFFFF" />
         </LinearLayout>
 
+        <TextView
+            android:id="@+id/relative_quaternion"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/relative_quaternion_unavailable"
+            android:textColor="#FFFFFF"
+            android:textSize="18sp"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/mount_calibration_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="2dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/saved_mount"
+                android:layout_width="0dp"
+                android:layout_weight="2"
+                android:layout_height="wrap_content"
+                android:text="@string/saved_mount_default"
+                android:textColor="#AAAAAA"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/save_mount_button"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="32dp"
+                android:text="@string/save_mount"
+                android:textSize="12sp"
+                android:background="#668844"
+                android:textColor="#FFFFFF"
+                android:layout_marginEnd="2dp" />
+
+            <Button
+                android:id="@+id/reset_mount_button"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="32dp"
+                android:text="@string/reset_mount"
+                android:textSize="12sp"
+                android:background="#884444"
+                android:textColor="#FFFFFF" />
+        </LinearLayout>
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

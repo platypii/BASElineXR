@@ -78,6 +78,7 @@ class BaselineActivity : AppSystemActivity() {
 
         // Load saved adjustments
         Adjustments.loadAdjustments(this)
+        com.platypii.baselinexr.sensor.MountCalibration.load(this)
 
         // Load saved VR mode
         VROptions.loadCurrentMode(this)
@@ -317,6 +318,11 @@ class BaselineActivity : AppSystemActivity() {
                     val setSleepButton = rootView?.findViewById<android.widget.Button>(R.id.set_sleep_button)
                     val setActiveButton = rootView?.findViewById<android.widget.Button>(R.id.set_active_button)
                     val showRawButton = rootView?.findViewById<android.widget.Button>(R.id.show_raw_button)
+                    val relativeQuaternion = rootView?.findViewById<TextView>(R.id.relative_quaternion)
+                    val mountCalibrationRow = rootView?.findViewById<android.view.View>(R.id.mount_calibration_row)
+                    val savedMount = rootView?.findViewById<TextView>(R.id.saved_mount)
+                    val saveMountButton = rootView?.findViewById<android.widget.Button>(R.id.save_mount_button)
+                    val resetMountButton = rootView?.findViewById<android.widget.Button>(R.id.reset_mount_button)
                     val setDividersButton = rootView?.findViewById<android.widget.Button>(R.id.set_dividers_button)
                     val getDividersButton = rootView?.findViewById<android.widget.Button>(R.id.get_dividers_button)
                     val getFwButton = rootView?.findViewById<android.widget.Button>(R.id.get_fw_button)
@@ -390,6 +396,11 @@ class BaselineActivity : AppSystemActivity() {
                         setSleepButton,
                         setActiveButton,
                         showRawButton,
+                        relativeQuaternion,
+                        mountCalibrationRow,
+                        savedMount,
+                        saveMountButton,
+                        resetMountButton,
                         setDividersButton,
                         getDividersButton,
                         getFwButton,

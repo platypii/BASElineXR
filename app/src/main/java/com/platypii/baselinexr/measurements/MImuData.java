@@ -29,6 +29,7 @@ public class MImuData extends Measurement {
     public final float qx;
     public final float qy;
     public final float qz;
+    public final boolean hasEskfAttitude;
 
     public MImuData(long millis, float gyroX, float gyroY, float gyroZ,
                     float accelX, float accelY, float accelZ, float temperature) {
@@ -39,6 +40,12 @@ public class MImuData extends Measurement {
     public MImuData(long millis, float gyroX, float gyroY, float gyroZ,
                     float accelX, float accelY, float accelZ, float temperature,
                     float qw, float qx, float qy, float qz) {
+        this(millis, gyroX, gyroY, gyroZ, accelX, accelY, accelZ, temperature, qw, qx, qy, qz, false);
+    }
+
+    private MImuData(long millis, float gyroX, float gyroY, float gyroZ,
+                     float accelX, float accelY, float accelZ, float temperature,
+                     float qw, float qx, float qy, float qz, boolean hasEskfAttitude) {
         this.millis = millis;
         this.sensor = "IMU";
         this.gyroX = gyroX;
@@ -52,6 +59,7 @@ public class MImuData extends Measurement {
         this.qx = qx;
         this.qy = qy;
         this.qz = qz;
+        this.hasEskfAttitude = hasEskfAttitude;
     }
 
     /**
@@ -72,9 +80,9 @@ public class MImuData extends Measurement {
                                                   float gyroX, float gyroY, float gyroZ,
                                                   float accelX, float accelY, float accelZ,
                                                   float temperature,
-                                                  float qw, float qx, float qy, float qz) {
+                                                  float qw, float qx, float qy, float qz, boolean hasEskfAttitude) {
         long millis = timeSync != null ? timeSync.toGpsMillis(sensorTimeSec) : (long) (sensorTimeSec * 1000);
-        return new MImuData(millis, gyroX, gyroY, gyroZ, accelX, accelY, accelZ, temperature, qw, qx, qy, qz);
+        return new MImuData(millis, gyroX, gyroY, gyroZ, accelX, accelY, accelZ, temperature, qw, qx, qy, qz, hasEskfAttitude);
     }
 
     /**

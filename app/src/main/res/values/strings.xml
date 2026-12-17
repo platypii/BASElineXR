@@ -1,3 +1,10 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="relative_quaternion_value">Rear mount offset\nYaw %1$+.1f°    Pitch %2$+.1f°    Roll %3$+.1f°</string>
+    <string name="relative_quaternion_unavailable">Rear mount offset: waiting for fresh attitude and headset pose</string>
+    <string name="relative_quaternion_residual_value">Residual vs saved mount\nYaw %1$+.1f°    Pitch %2$+.1f°    Roll %3$+.1f°</string>
+    <string name="saved_mount_default">Saved mount: default</string>
+    <string name="saved_mount_value">Saved mount: Y %1$+.1f° P %2$+.1f° R %3$+.1f°</string>
+    <string name="save_mount">Save Mount</string>
+    <string name="reset_mount">Reset</string>
 </resources>
